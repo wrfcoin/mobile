@@ -307,17 +307,16 @@ Uint8List stakeAuthorizationMessage({
 ///
 /// Call [destroy] when signing is complete to zeroize all secret material.
 class HybridPqAccount {
-  HybridPqAccount._({
+  HybridPqAccount._(
+    this._ed25519Seed,
+    this._pqKeyPair, {
     required this.suite,
-    required Uint8List ed25519Seed,
     required this.ed25519PublicKey,
-    required MlDsaKeyPair pqKeyPair,
     required this.taggedPublicKey,
     required this.keyId,
     required this.classicalAddress,
     required this.addrV2,
-  }) : _ed25519Seed = ed25519Seed,
-       _pqKeyPair = pqKeyPair;
+  });
 
   final HybridPqSuite suite;
   final Uint8List _ed25519Seed;
@@ -375,10 +374,10 @@ class HybridPqAccount {
     final v2Addr = formatHexAddress20(deriveAddressV2(taggedPubkey));
 
     return HybridPqAccount._(
+      edSeedCopy,
+      pqKeyPair,
       suite: suite,
-      ed25519Seed: edSeedCopy,
       ed25519PublicKey: edPublicKey,
-      pqKeyPair: pqKeyPair,
       taggedPublicKey: taggedPubkey,
       keyId: keyId,
       classicalAddress: classicalAddr,
