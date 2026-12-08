@@ -207,6 +207,9 @@ class ApiConstants {
       '${creditAfter == null ? '' : '&creditAfter=$creditAfter'}';
   static const String walletSend = '/wallet/send';
   static const String walletSendPrivate = '/wallet/send-private';
+  static String walletTaggedKeyStatus(String address) =>
+      '/wallet/$address/tagged-key';
+  static const String walletTaggedKeyUpgrade = '/wallet/tagged-key/upgrade';
   static const String walletStealthAddress = '/privacy/stealth-address';
   static const String gasSponsor = '/gas/sponsor';
   static const String submitUserOp = '/chain/submit-userop';

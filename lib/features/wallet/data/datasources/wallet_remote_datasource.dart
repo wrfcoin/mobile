@@ -5,8 +5,10 @@ import '../../../../core/constants/api_constants.dart';
 import '../../../collector/data/models/station_owner_models.dart'
     show addressRawHex;
 import '../../../../services/api/api_client.dart';
+import '../../../../services/crypto/pq_hybrid.dart';
 import '../../../../services/crypto/signed_transfer.dart';
 import '../../../../services/crypto/wallet_setup_service.dart';
+import '../models/tagged_key_status.dart';
 import '../models/transfer_fee.dart';
 import '../models/transaction_model.dart';
 import '../models/transaction_page.dart';
@@ -243,6 +245,93 @@ class WalletRemoteDataSource {
       to: recipient,
       amountBaseUnits: amountBaseUnits,
       nonce: nonce,
+    );
+    await onBeforeSubmit?.call(nonce);
+    final response = await _dio.post(
+      ApiConstants.walletSend,
+      data: body,
+      options: Options(extra: {'noRetry': true, 'noAuthRetry': true}),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// Reads an account's post-quantum hybrid key status from
+  /// `GET /api/wallet/:address/tagged-key` (`core4` `pq_hybrid_sig_v1`, Stage 2D).
+  Future<TaggedKeyStatus> getTaggedKeyStatus(String address) async {
+    final canonical = address.trim().toLowerCase();
+    if (!_launchAddress.hasMatch(canonical)) {
+      throw ArgumentError('address must be a 0x-prefixed chain address');
+    }
+    final response = await _dio.get(
+      ApiConstants.walletTaggedKeyStatus(canonical),
+    );
+    return TaggedKeyStatus.fromJson(_unwrapMap(response.data));
+  }
+
+  /// Submits a dual-authorized `TransactionType::TaggedKeyUpgrade` payload
+  /// upgrading a classical Ed25519 account to [account]'s hybrid PQ key.
+  Future<Map<String, dynamic>> submitTaggedKeyUpgrade({
+    required String address,
+    required HybridPqAccount account,
+  }) async {
+    final canonical = address.trim().toLowerCase();
+    if (!_launchAddress.hasMatch(canonical)) {
+      throw ArgumentError('address must be a 0x-prefixed chain address');
+    }
+    if (account.classicalAddress != canonical) {
+      throw StateError('Hybrid PQ account does not match the upgrading address');
+    }
+    final status = await getTaggedKeyStatus(canonical);
+    if (!status.featureActiveAtNextHeight) {
+      throw StateError(
+        'Post-quantum account upgrades are not active on this network yet',
+      );
+    }
+    if (status.upgraded) {
+      throw StateError('Account is already upgraded to post-quantum signing');
+    }
+    final payload = await buildClassicalToHybridUpgradePayload(
+      chainId: _signingDomain.chainId,
+      networkId: _signingDomain.networkId,
+      accountAddress: canonical,
+      nonce: BigInt.from(status.nextNonce),
+      account: account,
+    );
+    final response = await _dio.post(
+      ApiConstants.walletTaggedKeyUpgrade,
+      data: payload,
+      options: Options(extra: {'noRetry': true, 'noAuthRetry': true}),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// Submits a hybrid PQ (`tagged_key_auth`) transparent transfer for an
+  /// upgraded or native `addr_v2` post-quantum wallet (Stage 2D).
+  Future<Map<String, dynamic>> sendHybridPqTransaction({
+    required String from,
+    required String to,
+    required String amountBaseUnits,
+    required HybridPqAccount account,
+    Future<void> Function(String nonce)? onBeforeSubmit,
+  }) async {
+    final sender = from.trim().toLowerCase();
+    final recipient = to.trim().toLowerCase();
+    if (!_launchAddress.hasMatch(sender) ||
+        !_launchAddress.hasMatch(recipient)) {
+      throw ArgumentError('from and to must be 0x-prefixed chain addresses');
+    }
+    if (account.classicalAddress != sender && account.addrV2 != sender) {
+      throw StateError('Hybrid PQ account does not control the sending address');
+    }
+    final nonce = await getAccountNonce(sender);
+    final body = await buildHybridSignedTransfer(
+      chainId: _signingDomain.chainId,
+      networkId: _signingDomain.networkId,
+      from: sender,
+      to: recipient,
+      amountBaseUnits: int.parse(amountBaseUnits),
+      nonce: int.parse(nonce),
+      account: account,
     );
     await onBeforeSubmit?.call(nonce);
     final response = await _dio.post(
