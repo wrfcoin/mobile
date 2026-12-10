@@ -62,9 +62,34 @@ class _FixtureSource implements AircraftSource {
 class _PreciseFix implements SkyPreciseLocationSource {
   int reads = 0;
   @override
-  Future<PreciseObserver?> read() async {
+  SkyPreciseRead read() {
     reads++;
-    return const PreciseObserver(37.8123, -122.4321);
+    return SkyPreciseRead(
+      Future.value(const PreciseObserver(37.8123, -122.4321)),
+      () {},
+    );
+  }
+}
+
+/// A slow GPS: each read waits until the test delivers the fix, and records
+/// whether the screen cancelled it first.
+class _SlowFix implements SkyPreciseLocationSource {
+  final pending = <Completer<PreciseObserver?>>[];
+  int cancels = 0;
+  @override
+  SkyPreciseRead read() {
+    final fix = Completer<PreciseObserver?>();
+    pending.add(fix);
+    return SkyPreciseRead(fix.future, () => cancels++);
+  }
+
+  /// The fix arrives now, whether or not anyone still wants it.
+  void deliverAll() {
+    for (final fix in pending) {
+      if (!fix.isCompleted) {
+        fix.complete(const PreciseObserver(37.8123, -122.4321));
+      }
+    }
   }
 }
 
@@ -342,6 +367,50 @@ void main() {
       await unmount(tester);
     },
   );
+
+  testWidgets('a slow fix is cancelled when the layer goes off, and ignored', (
+    tester,
+  ) async {
+    final slow = _SlowFix();
+    await mount(tester, precise: slow);
+    await enterLocation(tester);
+    expect(slow.pending, isEmpty);
+    await turnOn(tester);
+    expect(slow.pending, hasLength(1));
+    expect(slow.cancels, 0);
+    // Off while the fix is still being acquired: the request is stopped.
+    await tester.tap(find.byTooltip('Hide aircraft'));
+    await tester.pump();
+    expect(slow.cancels, 1);
+    // Nothing new starts while the layer is off.
+    for (var i = 0; i < 6; i++) {
+      now = now.add(const Duration(seconds: 15));
+      await tester.pump(const Duration(seconds: 15));
+    }
+    expect(slow.pending, hasLength(1));
+    // Back on: a new read starts; the old fix then arrives late.
+    await tester.tap(find.byTooltip('Show live aircraft'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(slow.pending, hasLength(2));
+    slow.pending.first.complete(const PreciseObserver(37.8123, -122.4321));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    // Still placed from the cell: the late fix was not used.
+    expect(
+      find.byKey(const ValueKey('sky-aircraft-approximate')),
+      findsOneWidget,
+    );
+    // Pausing the app also cancels the read in flight.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(slow.cancels, 2);
+    slow.deliverAll();
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await unmount(tester);
+  });
 
   testWidgets('a hidden map makes no requests and resumes after', (
     tester,

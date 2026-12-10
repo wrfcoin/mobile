@@ -143,6 +143,9 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
   DateTime? _preciseAskedAt;
   int _preciseGeneration = 0;
 
+  /// The precise read in flight, cancelled as soon as polling stops.
+  SkyPreciseRead? _preciseRead;
+
   /// False while another route (a page, dialog or sheet) covers the map with
   /// the app still in the foreground.
   bool _routeVisible = true;
@@ -216,6 +219,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
     _locationRequest?.cancel();
     _stopSensors();
     _clockTimer?.cancel();
+    _stopPreciseRead();
     _tracker.dispose();
     _satTracker.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -564,8 +568,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
       _readPrecise();
     } else {
       // The tracker dropped the fix; a later start reads a fresh one.
-      _preciseAskedAt = null;
-      _preciseGeneration++;
+      _stopPreciseRead();
     }
     _aircraft = _tracker.place();
     _satTracker.update(
@@ -637,15 +640,29 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
       return;
     }
     _preciseAskedAt = now;
-    final generation = _preciseGeneration;
+    _preciseRead?.cancel();
+    final generation = ++_preciseGeneration;
+    final read = _preciseRead = ref
+        .read(skyPreciseLocationSourceProvider)
+        .read();
     unawaited(
-      ref.read(skyPreciseLocationSourceProvider).read().then((fix) {
+      read.result.then((fix) {
         if (!mounted || generation != _preciseGeneration || !_tracker.polling) {
           return;
         }
+        _preciseRead = null;
         _tracker.precise = fix;
       }),
     );
+  }
+
+  /// Stops any precise read in flight (the platform request with it) and
+  /// ignores whatever it would still deliver.
+  void _stopPreciseRead() {
+    _preciseGeneration++;
+    _preciseAskedAt = null;
+    _preciseRead?.cancel();
+    _preciseRead = null;
   }
 
   Future<void> _toggleAircraft() async {

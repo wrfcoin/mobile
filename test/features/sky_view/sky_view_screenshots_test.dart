@@ -62,7 +62,7 @@ class _Precise implements SkyPreciseLocationSource {
   const _Precise(this.fix);
   final PreciseObserver? fix;
   @override
-  Future<PreciseObserver?> read() async => fix;
+  SkyPreciseRead read() => SkyPreciseRead(Future.value(fix), () {});
 }
 
 class _Resolver extends WeatherLocationResolver {
