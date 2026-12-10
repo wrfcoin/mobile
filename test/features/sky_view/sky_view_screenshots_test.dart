@@ -3,6 +3,7 @@
 //   flutter test --update-goldens --dart-define=SKY_SCREENSHOTS=true \
 //     test/features/sky_view/sky_view_screenshots_test.dart
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -10,7 +11,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wrfcoin_mobile/features/sky_view/data/sky_aircraft.dart';
+import 'package:wrfcoin_mobile/features/sky_view/data/sky_aircraft_source.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_sensors.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_star_catalog.dart';
 import 'package:wrfcoin_mobile/features/sky_view/domain/sky_attitude.dart';
@@ -24,6 +28,22 @@ class _Sensors extends SkySensors {
   final rotation = StreamController<RotationVectorSample>.broadcast();
   @override
   Stream<RotationVectorSample> get rotationVector => rotation.stream;
+}
+
+class _Fixture implements AircraftSource {
+  @override
+  Future<AircraftSnapshot> fetch(
+    CoarseLocation cell, {
+    CancelToken? cancel,
+  }) async => AircraftSnapshot(
+    DateTime.utc(2027, 1, 15, 5),
+    parseReadsbAircraft(
+      jsonDecode(
+        File('test/features/sky_view/fixtures/adsb_screenshot_sample.json')
+            .readAsStringSync(),
+      ),
+    ),
+  );
 }
 
 class _Resolver extends WeatherLocationResolver {
@@ -52,16 +72,22 @@ Future<void> _loadRoboto() async {
 }
 
 void main() {
-  for (final (name, size) in const [
-    ('phone-390', Size(390, 844)),
-    ('desktop-1280', Size(1280, 800)),
+  for (final (name, size, aircraft) in const [
+    ('phone-390', Size(390, 844), false),
+    ('desktop-1280', Size(1280, 800), false),
+    ('aircraft-phone-390', Size(390, 844), true),
+    ('aircraft-desktop-1280', Size(1280, 800), true),
+    ('aircraft-notice-phone-390', Size(390, 844), false),
   ]) {
     testWidgets('sky view $name', skip: !_enabled, (tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.runAsync(_loadRoboto);
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        if (aircraft) 'sky_view.aircraft': true,
+        if (aircraft) 'sky_view.aircraft_notice_v1': true,
+      });
       forgetSkyStarCatalog();
       const channel = MethodChannel('flutter.baseflow.com/geolocator');
       final messenger =
@@ -79,6 +105,7 @@ void main() {
               () => DateTime.utc(2027, 1, 15, 5),
             ),
             weatherLocationResolverProvider.overrideWithValue(_Resolver()),
+            skyAircraftSourceProvider.overrideWithValue(_Fixture()),
           ],
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
@@ -107,8 +134,15 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
+      if (name.contains('notice')) {
+        await tester.tap(find.byTooltip('Show live aircraft'));
+        await tester.pumpAndSettle();
+      }
       await expectLater(
-        find.byType(ArViewerScreen),
+        // A dialog lives above the screen, in the app's overlay.
+        name.contains('notice')
+            ? find.byType(MaterialApp)
+            : find.byType(ArViewerScreen),
         matchesGoldenFile('../../../docs/screenshots/sky-view/$name.png'),
       );
       await tester.pumpWidget(const SizedBox.shrink());

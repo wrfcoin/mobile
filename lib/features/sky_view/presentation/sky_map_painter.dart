@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../data/sky_catalog.dart';
 import '../data/sky_star_catalog.dart';
+import '../domain/sky_aircraft_position.dart';
 import '../domain/sky_attitude.dart';
 import '../domain/sky_frame.dart';
 import '../domain/sky_moon.dart';
@@ -16,6 +19,7 @@ const _horizonColor = Color(0xFF7FB2A0);
 const _reticleColor = Color(0xCCFFFFFF);
 const _alignColor = Color(0xFFFFC857);
 const _constellationColor = Color(0xB38FB4E0);
+const aircraftColor = Color(0xFF5CE1E6);
 
 const _planetColors = <String, Color>{
   'Mercury': Color(0xFFCFC6B8),
@@ -77,6 +81,29 @@ SkyFix? skyObjectAt(
   var bestDistance = reach;
   for (final fix in fixes) {
     final at = projection.project(fix.direction);
+    if (at == null) continue;
+    final distance = (at - tap).distance;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = fix;
+    }
+  }
+  return best;
+}
+
+/// The nearest drawn aircraft to a tap, within reach of a fingertip.
+SkyAircraftFix? skyAircraftAt(
+  Offset tap,
+  List<SkyAircraftFix> aircraft,
+  SkyPose pose,
+  Size size, {
+  double reach = 24,
+}) {
+  final projection = SkyProjection(pose, size);
+  SkyAircraftFix? best;
+  var bestDistance = reach;
+  for (final fix in aircraft) {
+    final at = projection.project(fix.look.direction);
     if (at == null) continue;
     final distance = (at - tap).distance;
     if (distance < bestDistance) {
@@ -166,6 +193,9 @@ class SkyMapPainter extends CustomPainter {
   final SkyFrame? frame;
   final bool constellations;
 
+  /// Live aircraft, empty while the layer is off.
+  final List<SkyAircraftFix> aircraft;
+
   SkyMapPainter({
     required this.pose,
     required this.fixes,
@@ -174,6 +204,7 @@ class SkyMapPainter extends CustomPainter {
     this.stars,
     this.frame,
     this.constellations = true,
+    this.aircraft = const [],
   }) : super(repaint: pose);
 
   static final _gridPaint = Paint()
@@ -212,6 +243,7 @@ class SkyMapPainter extends CustomPainter {
       );
     }
     final placed = _paintObjects(canvas, size, projection);
+    _paintAircraft(canvas, size, projection, placed);
     if (layer != null && placedFrame != null && constellations) {
       _paintConstellationNames(canvas, size, projection, placedFrame, placed);
     }
@@ -356,6 +388,75 @@ class SkyMapPainter extends CustomPainter {
     return placed;
   }
 
+  /// A small arrowhead along each plane's track, with its callsign and height.
+  /// Drawn after the solar system and named stars, so a busy airport does not
+  /// hide the Moon's name.
+  void _paintAircraft(
+    Canvas canvas,
+    Size size,
+    SkyProjection projection,
+    List<Rect> placed,
+  ) {
+    if (aircraft.isEmpty) return;
+    final screen = (Offset.zero & size).inflate(12);
+    for (final fix in aircraft) {
+      final at = projection.project(fix.look.direction);
+      if (at == null || !screen.contains(at)) continue;
+      final color = fix.stale
+          ? aircraftColor.withValues(alpha: 0.45)
+          : aircraftColor;
+      canvas.drawPath(
+        _aircraftGlyph(fix, projection, at),
+        Paint()..color = color,
+      );
+      final text = labels.get(skyAircraftLabel(fix), color, size: 10);
+      // Right of the plane, or left of it near the right edge.
+      final left = at.dx + 9 + text.width > size.width
+          ? at.dx - 9 - text.width
+          : at.dx + 9;
+      final box = Rect.fromLTWH(
+        left,
+        at.dy - text.height / 2,
+        text.width,
+        text.height,
+      );
+      if (placed.any(box.overlaps)) continue;
+      placed.add(box);
+      text.paint(canvas, box.topLeft);
+    }
+  }
+
+  /// Pointing the way the plane flies as seen on screen: where it would be
+  /// after a short hop along its track, projected. Without a track, a diamond.
+  Path _aircraftGlyph(SkyAircraftFix fix, SkyProjection projection, Offset at) {
+    final track = fix.report.track;
+    var forward = const Offset(0, -1);
+    if (track != null) {
+      final ahead = projection.project(skyAircraftAhead(fix));
+      final step = ahead == null ? null : ahead - at;
+      if (step != null && step.distance > 0.01) {
+        forward = step / step.distance;
+      }
+    }
+    final side = Offset(-forward.dy, forward.dx);
+    if (track == null) {
+      return Path()
+        ..moveTo(at.dx + forward.dx * 6, at.dy + forward.dy * 6)
+        ..lineTo(at.dx + side.dx * 4, at.dy + side.dy * 4)
+        ..lineTo(at.dx - forward.dx * 6, at.dy - forward.dy * 6)
+        ..lineTo(at.dx - side.dx * 4, at.dy - side.dy * 4)
+        ..close();
+    }
+    final nose = at + forward * 8;
+    final tail = at - forward * 5;
+    return Path()
+      ..moveTo(nose.dx, nose.dy)
+      ..lineTo(tail.dx + side.dx * 5, tail.dy + side.dy * 5)
+      ..lineTo(at.dx - forward.dx * 2, at.dy - forward.dy * 2)
+      ..lineTo(tail.dx - side.dx * 5, tail.dy - side.dy * 5)
+      ..close();
+  }
+
   double _labelRank(SkyFix fix) =>
       fix.isSolarSystem ? -10 : fix.object.magnitude;
 
@@ -383,5 +484,32 @@ class SkyMapPainter extends CustomPainter {
       !identical(old.stars, stars) ||
       !identical(old.frame, frame) ||
       old.constellations != constellations ||
+      !identical(old.aircraft, aircraft) ||
       !identical(old.pose, pose);
+}
+
+/// The direction to a plane after a short hop along its track, level, in the
+/// observer's east/north/up. Over the few tens of km a plane is visible, the
+/// plane's own east/north is the observer's to well under a degree.
+Vec3 skyAircraftAhead(SkyAircraftFix fix, {double metres = 500}) {
+  final track = (fix.report.track ?? 0) * math.pi / 180;
+  final d = fix.look.direction.scaled(fix.look.range);
+  return Vec3(
+    d.x + math.sin(track) * metres,
+    d.y + math.cos(track) * metres,
+    d.z,
+  ).unit;
+}
+
+/// "TEST101 35,575 ft", or the hex address when there is no callsign.
+String skyAircraftLabel(SkyAircraftFix fix) {
+  final r = fix.report;
+  final feet = (r.altitudeFeet / 100).round() * 100;
+  final digits = feet.abs().toString();
+  final grouped = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) grouped.write(',');
+    grouped.write(digits[i]);
+  }
+  return '${r.callsign ?? r.hex.toUpperCase()} ${feet < 0 ? '-' : ''}$grouped ft';
 }

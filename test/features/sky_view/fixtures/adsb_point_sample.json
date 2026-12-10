@@ -1,0 +1,19 @@
+{
+ "_comment": "Synthetic answer in the readsb v2 JSON shape adsb.lol serves for /v2/point. Callsigns and addresses are invented (TEST*, fffxxx). Covers: a normal airliner, barometric-only, on ground, no position, stale position, duplicate hex, a string where a number belongs, empty callsign, non-finite altitude.",
+ "ac": [
+  {"hex": "fff001", "type": "adsb_icao", "flight": "TEST101 ", "alt_baro": 35000, "alt_geom": 35575, "gs": 450.2, "track": 270.0, "lat": 37.8, "lon": -122.173, "seen_pos": 0.4, "seen": 0.1},
+  {"hex": "fff002", "flight": "TEST202", "alt_baro": 12000, "gs": 300.0, "track": 90.0, "lat": 37.95, "lon": -122.4, "seen_pos": 2.0, "seen": 1.0},
+  {"hex": "fff003", "flight": "TEST303", "alt_baro": "ground", "gs": 12.0, "track": 10.0, "lat": 37.62, "lon": -122.38, "seen_pos": 1.0},
+  {"hex": "fff004", "flight": "TEST404", "alt_baro": 8000, "seen": 3.0},
+  {"hex": "fff005", "flight": "TEST505", "alt_baro": 20000, "lat": 37.7, "lon": -122.5, "seen_pos": 95.0},
+  {"hex": "FFF001", "flight": "DUPE", "alt_baro": 1000, "lat": 37.0, "lon": -122.0, "seen_pos": 0.1},
+  {"hex": "fff006", "flight": "TEST606", "alt_baro": "9000", "lat": 37.7, "lon": -122.3, "seen_pos": 0.5},
+  {"hex": "fff007", "flight": "        ", "alt_baro": 4000, "gs": 150.0, "track": 180.0, "lat": 37.85, "lon": -122.45, "seen_pos": 5.0},
+  {"hex": "fff008", "flight": "TEST808", "alt_baro": 1e400, "lat": 37.75, "lon": -122.42, "seen_pos": 0.2}
+ ],
+ "msg": "No error",
+ "now": 1799990000000,
+ "total": 9,
+ "ctime": 1799990000000,
+ "ptime": 1
+}
