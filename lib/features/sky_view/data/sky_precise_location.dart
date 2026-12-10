@@ -30,20 +30,49 @@ abstract class SkyPreciseLocationSource {
 class GeolocatorPreciseLocationSource implements SkyPreciseLocationSource {
   const GeolocatorPreciseLocationSource();
 
-  static const _timeout = Duration(seconds: 15);
+  /// How long one read may take. Short: a read that finds nothing gives up
+  /// and the map uses the cell.
+  static const timeLimit = Duration(seconds: 10);
+
+  /// How long after starting updates the native stop is held back, unless a
+  /// position or error arrives first (which proves the request registered).
+  ///
+  /// The Android plugin (geolocator_android 5.1.1) registers for updates only
+  /// after an asynchronous location-settings check. A stop that lands before
+  /// that check finishes removes nothing, and the late registration is never
+  /// removed. Holding the stop until the request has registered closes that
+  /// race in practice. The caller is answered at once either way, and nothing
+  /// the platform sends after a cancel is used.
+  static const registerGrace = Duration(seconds: 3);
 
   @override
   SkyPreciseRead read() {
     final done = Completer<PreciseObserver?>();
-    var cancelled = false;
+    var cancelled = false, registered = false;
     StreamSubscription<Position>? updates;
+    Timer? grace;
 
-    void finish(PreciseObserver? fix) {
+    // Cancelling the last listener stops the native location request; only
+    // once the request has registered (see [registerGrace]).
+    void stopNative() {
+      if (!registered) return;
+      grace?.cancel();
+      grace = null;
       final subscription = updates;
       updates = null;
-      // Cancelling the last listener stops the native location request.
       unawaited(subscription?.cancel());
+    }
+
+    void finish(PreciseObserver? fix) {
       if (!done.isCompleted) done.complete(fix);
+      stopNative();
+    }
+
+    /// The platform answered, so its request is registered.
+    void heard(PreciseObserver? fix) {
+      registered = true;
+      // After a cancel, [done] is complete and this fix is dropped.
+      finish(fix);
     }
 
     Future<void> run() async {
@@ -63,19 +92,25 @@ class GeolocatorPreciseLocationSource implements SkyPreciseLocationSource {
         if (cancelled) return;
         if (!servicesOn) return finish(null);
         // A stream rather than getCurrentPosition: its subscription can be
-        // cancelled, which removes the native request at once.
+        // cancelled, which removes the native request.
         updates =
             Geolocator.getPositionStream(
               locationSettings: const LocationSettings(
                 accuracy: LocationAccuracy.high,
-                timeLimit: _timeout,
+                timeLimit: timeLimit,
               ),
             ).listen(
-              (position) => finish(_observer(position)),
-              onError: (Object _) => finish(null),
-              onDone: () => finish(null),
+              (position) => heard(_observer(position)),
+              onError: (Object _) => heard(null),
+              onDone: () => heard(null),
               cancelOnError: true,
             );
+        grace = Timer(registerGrace, () {
+          grace = null;
+          registered = true;
+          // Cancelled meanwhile: the held-back stop runs now.
+          if (done.isCompleted) stopNative();
+        });
       } catch (_) {
         // Deliberately silent: no log line, the error could carry the fix.
         finish(null);

@@ -23,6 +23,7 @@ class _Platform {
     this.servicesOn = true,
     this.altitudeAccuracy = 5,
     this.sendFix = true,
+    this.registerAfter,
   }) {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -45,11 +46,26 @@ class _Platform {
         onListen: (arguments, events) {
           listens++;
           sink = events;
+          final after = registerAfter;
+          if (after == null) {
+            registered = true;
+          } else {
+            // Like geolocator_android: the request registers only after an
+            // asynchronous settings check, whether or not a stop came first.
+            Timer(after, () {
+              registered = true;
+              if (stoppedBeforeRegistered) leaked = true;
+            });
+          }
           if (sendFix) {
             events.success({..._fix, 'altitude_accuracy': altitudeAccuracy});
           }
         },
-        onCancel: (arguments) => cancels++,
+        onCancel: (arguments) {
+          cancels++;
+          // A stop before the registration removes nothing (the plugin race).
+          if (!registered) stoppedBeforeRegistered = true;
+        },
       ),
     );
     addTearDown(() {
@@ -66,6 +82,8 @@ class _Platform {
   final int permission, accuracyStatus;
   final bool servicesOn, sendFix;
   final double altitudeAccuracy;
+  final Duration? registerAfter;
+  bool registered = false, stoppedBeforeRegistered = false, leaked = false;
   final calls = <String>[];
   Completer<void>? permissionGate;
   MockStreamHandlerEventSink? sink;
@@ -115,19 +133,54 @@ void main() {
     expect(platform.listens, 0);
   });
 
-  test('cancel while waiting for a fix stops the native request', () async {
+  testWidgets('cancel after the platform answered stops the request at once', (
+    tester,
+  ) async {
     final platform = _Platform(permission: 2, sendFix: false);
     final read = source.read();
-    await pumpEventQueue();
+    await tester.pump();
     expect(platform.listens, 1);
-    expect(platform.cancels, 0);
+    // An error from the platform proves the request registered.
+    platform.sink!.error(code: 'BUSY');
+    await tester.pump();
+    expect(await read.result, isNull);
+    expect(platform.cancels, 1);
+  });
+
+  testWidgets('cancel while waiting for a fix: answered at once, native stop '
+      'after the grace', (tester) async {
+    final platform = _Platform(permission: 2, sendFix: false);
+    final read = source.read();
+    await tester.pump();
+    expect(platform.listens, 1);
     read.cancel();
     expect(await read.result, isNull);
-    await pumpEventQueue();
+    await tester.pump(GeolocatorPreciseLocationSource.registerGrace);
     expect(platform.cancels, 1);
     // A fix the platform still sends is not delivered.
     platform.sink?.success(_fix);
-    await pumpEventQueue();
+    await tester.pump();
+    expect(await read.result, isNull);
+  });
+
+  testWidgets('a request that registers late is still stopped (plugin race)', (
+    tester,
+  ) async {
+    final platform = _Platform(
+      permission: 2,
+      sendFix: false,
+      registerAfter: const Duration(seconds: 1),
+    );
+    final read = source.read();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(platform.listens, 1);
+    // Off before the platform has registered its request.
+    read.cancel();
+    expect(await read.result, isNull);
+    await tester.pump(const Duration(seconds: 5));
+    expect(platform.registered, isTrue);
+    expect(platform.cancels, 1);
+    expect(platform.leaked, isFalse);
   });
 
   test(
