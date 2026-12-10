@@ -1,6 +1,7 @@
 import '../../weather/domain/models/coarse_location.dart';
 import '../data/sky_aircraft.dart';
 import 'sky_geodesy.dart';
+import 'sky_observer.dart';
 
 /// Most aircraft drawn at once, nearest first. Keeps a busy hub readable.
 const maxAircraftShown = 40;
@@ -16,19 +17,24 @@ class SkyAircraftFix {
   const SkyAircraftFix(this.report, this.look, {required this.stale});
 }
 
-/// Places a snapshot's aircraft for an observer at the centre of [cell], on
-/// the ellipsoid. Only aircraft above the horizon are returned, nearest first.
+/// Places a snapshot's aircraft for one observer. Only aircraft above the
+/// horizon are returned, nearest first.
 ///
-/// The observer is the 0.1° cell, not the phone: up to ~8 km out, which moves
-/// a plane 10 km away by many degrees. The screen says so.
+/// With a [precise] fix inside [cell], the observer is the phone itself. Without
+/// one (or with a fix from another cell, as when the location was typed by
+/// hand) it is the centre of [cell] on the ellipsoid: up to ~8 km out, which
+/// moves a plane 10 km away by many degrees. The screen says which.
 List<SkyAircraftFix> placeAircraft(
   AircraftSnapshot snapshot,
   DateTime now,
-  CoarseLocation cell,
-) {
+  CoarseLocation cell, {
+  PreciseObserver? precise,
+}) {
   final since = now.difference(snapshot.receivedAt);
   if (since.isNegative) return const [];
-  final frame = LocalFrame.at(cell.latitude, cell.longitude, 0);
+  final frame = precise != null && precise.isIn(cell)
+      ? LocalFrame.at(precise.latitude, precise.longitude, precise.height)
+      : LocalFrame.at(cell.latitude, cell.longitude, 0);
   final out = <SkyAircraftFix>[];
   for (final report in snapshot.aircraft) {
     final at = report.positionAfter(since);

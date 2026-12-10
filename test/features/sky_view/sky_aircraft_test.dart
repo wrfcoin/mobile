@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_aircraft.dart';
 import 'package:wrfcoin_mobile/features/sky_view/domain/sky_aircraft_position.dart';
 import 'package:wrfcoin_mobile/features/sky_view/domain/sky_geodesy.dart';
+import 'package:wrfcoin_mobile/features/sky_view/domain/sky_observer.dart';
 import 'package:wrfcoin_mobile/features/sky_view/presentation/sky_map_painter.dart';
 import 'package:wrfcoin_mobile/features/weather/domain/models/coarse_location.dart';
 
@@ -214,6 +215,46 @@ void main() {
         placeAircraft(snapshot, t0.subtract(const Duration(seconds: 1)), cell),
         isEmpty,
       );
+    });
+  });
+
+  group('precise observer', () {
+    // A low plane ~2 km from the phone. References from pymap3d 3.1.0
+    // geodetic2aer (independent WGS84 code, same as geodesy_reference.json):
+    //   from the phone (37.8449, -122.4449, 0 m): az 38.035°, el 8.141°
+    //   from the cell centre (37.8, -122.4, 0 m): az 338.377°, el 2.404°
+    // The cell centre is 60° off in azimuth; the precise fix is not.
+    final t0 = DateTime.utc(2027, 1, 15, 5);
+    final snapshot = AircraftSnapshot(t0, [
+      _plane(lat: 37.86, lon: -122.43, feet: 1000),
+    ]);
+    final cell = CoarseLocation.round(37.8449, -122.4449);
+    const phone = PreciseObserver(37.8449, -122.4449);
+
+    test('gives the right direction where the cell centre is far off', () {
+      final exact = placeAircraft(snapshot, t0, cell, precise: phone).single;
+      expect(exact.look.azimuth, closeTo(38.035375740309405, 1e-6));
+      expect(exact.look.elevation, closeTo(8.141294359236507, 1e-6));
+      expect(exact.look.range, closeTo(2149.8081831923023, 1e-3));
+      final rough = placeAircraft(snapshot, t0, cell).single;
+      expect(rough.look.azimuth, closeTo(338.3770461806582, 1e-6));
+      expect(rough.look.elevation, closeTo(2.4038696306848895, 1e-6));
+      expect(_azDiff(exact.look.azimuth, rough.look.azimuth), greaterThan(55));
+    });
+
+    test('a fix outside the cell (a typed location) is ignored', () {
+      final elsewhere = placeAircraft(
+        snapshot,
+        t0,
+        cell,
+        precise: const PreciseObserver(38.5, -121.5),
+      ).single;
+      expect(elsewhere.look.azimuth, closeTo(338.3770461806582, 1e-6));
+    });
+
+    test('never prints its coordinates', () {
+      expect(phone.toString(), isNot(contains('37')));
+      expect(phone.toString(), isNot(contains('122')));
     });
   });
 

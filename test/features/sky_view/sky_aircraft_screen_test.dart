@@ -10,9 +10,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_aircraft.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_aircraft_source.dart';
+import 'package:wrfcoin_mobile/features/sky_view/data/sky_precise_location.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_sensors.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_star_catalog.dart';
+import 'package:wrfcoin_mobile/features/sky_view/domain/sky_aircraft_position.dart';
 import 'package:wrfcoin_mobile/features/sky_view/domain/sky_attitude.dart';
+import 'package:wrfcoin_mobile/features/sky_view/domain/sky_observer.dart';
 import 'package:wrfcoin_mobile/features/sky_view/presentation/sky_map_painter.dart';
 import 'package:wrfcoin_mobile/features/weather/domain/models/coarse_location.dart';
 import 'package:wrfcoin_mobile/features/weather/presentation/screens/ar_viewer_screen.dart';
@@ -55,6 +58,67 @@ class _FixtureSource implements AircraftSource {
   }
 }
 
+/// A phone that grants precise location: the fix lies inside the typed cell.
+class _PreciseFix implements SkyPreciseLocationSource {
+  int reads = 0;
+  @override
+  SkyPreciseRead read() {
+    reads++;
+    return SkyPreciseRead(
+      Future.value(const PreciseObserver(37.8123, -122.4321)),
+      () {},
+    );
+  }
+}
+
+/// A slow GPS: each read waits until the test delivers the fix, and records
+/// whether the screen cancelled it first.
+class _SlowFix implements SkyPreciseLocationSource {
+  final pending = <Completer<PreciseObserver?>>[];
+  int cancels = 0;
+  @override
+  SkyPreciseRead read() {
+    final fix = Completer<PreciseObserver?>();
+    pending.add(fix);
+    return SkyPreciseRead(fix.future, () => cancels++);
+  }
+
+  /// The fix arrives now, whether or not anyone still wants it.
+  void deliverAll() {
+    for (final fix in pending) {
+      if (!fix.isCompleted) {
+        fix.complete(const PreciseObserver(37.8123, -122.4321));
+      }
+    }
+  }
+}
+
+/// Records every request the real adsb.lol source makes; never the network.
+class _Wire implements HttpClientAdapter {
+  final uris = <Uri>[];
+  final _body = File('test/features/sky_view/fixtures/adsb_point_sample.json')
+      .readAsStringSync();
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    uris.add(options.uri);
+    return ResponseBody.fromString(
+      _body,
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 void main() {
   late _Sensors sensors;
   late _NoHttp noHttp;
@@ -75,7 +139,12 @@ void main() {
     await sensors.rotation.close();
   });
 
-  Future<void> mount(WidgetTester tester, {bool realSource = false}) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    bool realSource = false,
+    AircraftSource? feed,
+    SkyPreciseLocationSource? precise,
+  }) async {
     const channel = MethodChannel('flutter.baseflow.com/geolocator');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -87,7 +156,10 @@ void main() {
         overrides: [
           skySensorsProvider.overrideWithValue(sensors),
           skyClockProvider.overrideWithValue(() => now),
-          if (!realSource) skyAircraftSourceProvider.overrideWithValue(source),
+          if (!realSource)
+            skyAircraftSourceProvider.overrideWithValue(feed ?? source),
+          if (precise != null)
+            skyPreciseLocationSourceProvider.overrideWithValue(precise),
         ],
         child: const MaterialApp(home: ArViewerScreen()),
       ),
@@ -208,6 +280,135 @@ void main() {
     await tester.pump(const Duration(minutes: 2));
     expect(source.cells, hasLength(calls));
     expect(painter(tester).aircraft, isEmpty);
+    await unmount(tester);
+  });
+
+  testWidgets(
+    'a precise fix places planes but the request names only the cell',
+    (tester) async {
+      final wire = _Wire();
+      final precise = _PreciseFix();
+      await mount(
+        tester,
+        feed: AdsbLolAircraftSource(
+          dio: Dio()..httpClientAdapter = wire,
+          clock: () => now,
+        ),
+        precise: precise,
+      );
+      await enterLocation(tester);
+      // Stars alone never ask for the precise fix.
+      expect(precise.reads, 0);
+      await turnOn(tester);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(precise.reads, 1);
+      for (var i = 0; i < 3; i++) {
+        now = now.add(const Duration(seconds: 15));
+        await tester.pump(const Duration(seconds: 15));
+      }
+      expect(wire.uris, isNotEmpty);
+      for (final uri in wire.uris) {
+        expect(uri.toString(), 'https://api.adsb.lol/v2/point/37.8/-122.4/40');
+        // Not one digit of the precise fix beyond the 0.1° cell.
+        expect(uri.toString(), isNot(contains('37.81')));
+        expect(uri.toString(), isNot(contains('122.43')));
+        expect(uri.query, isEmpty);
+      }
+      // The drawn plane is placed from the precise fix, not the cell centre.
+      final drawn = painter(tester).aircraft
+          .firstWhere((f) => f.report.hex == 'fff007');
+      final snapshot = AircraftSnapshot(
+        now,
+        parseReadsbAircraft(
+          jsonDecode(
+            File('test/features/sky_view/fixtures/adsb_point_sample.json')
+                .readAsStringSync(),
+          ),
+        ),
+      );
+      final cell = CoarseLocation.round(37.8, -122.4);
+      SkyAircraftFix placed(PreciseObserver? observer) => placeAircraft(
+        snapshot,
+        now,
+        cell,
+        precise: observer,
+      ).firstWhere((f) => f.report.hex == 'fff007');
+      final exact = placed(const PreciseObserver(37.8123, -122.4321));
+      final rough = placed(null);
+      expect((exact.look.azimuth - rough.look.azimuth).abs(), greaterThan(5));
+      expect(drawn.look.azimuth, closeTo(exact.look.azimuth, 2));
+      expect(drawn.look.elevation, closeTo(exact.look.elevation, 1));
+      expect(
+        find.byKey(const ValueKey('sky-aircraft-approximate')),
+        findsNothing,
+      );
+      await unmount(tester);
+    },
+  );
+
+  testWidgets(
+    'location permission denied: cell centre and the approximate note',
+    (tester) async {
+      // The real precise source, behind a platform that denies permission.
+      await mount(tester);
+      await enterLocation(tester);
+      await turnOn(tester);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(source.cells, [CoarseLocation.round(37.8, -122.4)]);
+      expect(
+        find.byKey(const ValueKey('sky-aircraft-approximate')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Approximate directions'), findsOneWidget);
+      // Off hides the note with the layer.
+      await tester.tap(find.byTooltip('Hide aircraft'));
+      await tester.pump();
+      expect(find.textContaining('Approximate directions'), findsNothing);
+      await unmount(tester);
+    },
+  );
+
+  testWidgets('a slow fix is cancelled when the layer goes off, and ignored', (
+    tester,
+  ) async {
+    final slow = _SlowFix();
+    await mount(tester, precise: slow);
+    await enterLocation(tester);
+    expect(slow.pending, isEmpty);
+    await turnOn(tester);
+    expect(slow.pending, hasLength(1));
+    expect(slow.cancels, 0);
+    // Off while the fix is still being acquired: the request is stopped.
+    await tester.tap(find.byTooltip('Hide aircraft'));
+    await tester.pump();
+    expect(slow.cancels, 1);
+    // Nothing new starts while the layer is off.
+    for (var i = 0; i < 6; i++) {
+      now = now.add(const Duration(seconds: 15));
+      await tester.pump(const Duration(seconds: 15));
+    }
+    expect(slow.pending, hasLength(1));
+    // Back on: a new read starts; the old fix then arrives late.
+    await tester.tap(find.byTooltip('Show live aircraft'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(slow.pending, hasLength(2));
+    slow.pending.first.complete(const PreciseObserver(37.8123, -122.4321));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    // Still placed from the cell: the late fix was not used.
+    expect(
+      find.byKey(const ValueKey('sky-aircraft-approximate')),
+      findsOneWidget,
+    );
+    // Pausing the app also cancels the read in flight.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(slow.cancels, 2);
+    slow.deliverAll();
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
     await unmount(tester);
   });
 
