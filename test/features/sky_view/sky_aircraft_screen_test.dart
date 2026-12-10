@@ -149,7 +149,10 @@ void main() {
     await tester.tap(find.byTooltip('About this map'));
     await tester.pumpAndSettle();
     expect(find.textContaining('never leaves this phone'), findsOneWidget);
-    expect(find.textContaining('Live aircraft are off'), findsOneWidget);
+    expect(
+      find.textContaining('Live aircraft and satellites are off'),
+      findsOneWidget,
+    );
     await unmount(tester);
   });
 
@@ -194,7 +197,7 @@ void main() {
     // About now says the map uses the network.
     await tester.tap(find.byTooltip('About this map'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('uses the network'), findsOneWidget);
+    expect(find.textContaining('layers use the network'), findsOneWidget);
     expect(find.textContaining('never leaves this phone'), findsNothing);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
