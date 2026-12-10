@@ -14,6 +14,7 @@ import '../data/catalog_license.dart';
 import '../data/sky_aircraft_source.dart';
 import '../data/sky_satellites.dart';
 import '../data/sky_catalog.dart';
+import '../data/sky_precise_location.dart';
 import '../data/sky_sensors.dart';
 import '../data/sky_star_catalog.dart';
 import '../domain/sky_accuracy.dart';
@@ -45,8 +46,14 @@ const aircraftPrivacyNotice =
     'adsb.lol every 15 seconds for planes within 40 nautical miles of your '
     'rough location (rounded to 0.1°, about 11 km). adsb.lol sees that rounded '
     'location and your network address, as any website would. Your exact '
-    'position is never sent. Nothing is sent to WRFCoin. Turn the layer off to '
-    'stop all requests.';
+    'position is never sent. If you allow precise location, the phone uses it '
+    'only to point at planes; it is not sent or saved. Nothing is sent to '
+    'WRFCoin. Turn the layer off to stop all requests.';
+
+/// Under the aircraft status when planes are placed from the rough cell.
+const aircraftApproximateNote =
+    'Approximate directions: without precise location, planes are placed '
+    'from your rough area, so a nearby one can be tens of degrees off.';
 
 const _satellitesKey = 'sky_view.satellites';
 const _satelliteNoticeKey = 'sky_view.satellite_notice_v1';
@@ -131,6 +138,10 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
       _satellitesTouched = false;
   List<SkySatelliteFix> _satellites = const [];
   List<SkyAircraftFix> _aircraft = const [];
+
+  /// When the precise fix was last asked for; null while the layer is off.
+  DateTime? _preciseAskedAt;
+  int _preciseGeneration = 0;
 
   /// False while another route (a page, dialog or sheet) covers the map with
   /// the app still in the foreground.
@@ -549,6 +560,13 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
       active: _active && _routeVisible,
       cell: _cell,
     );
+    if (_tracker.polling) {
+      _readPrecise();
+    } else {
+      // The tracker dropped the fix; a later start reads a fresh one.
+      _preciseAskedAt = null;
+      _preciseGeneration++;
+    }
     _aircraft = _tracker.place();
     _satTracker.update(
       enabled: _showSatellites && _satelliteNoticeSeen,
@@ -603,7 +621,31 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
 
   void _onAircraft() {
     if (!mounted) return;
+    if (_tracker.polling) _readPrecise();
     setState(() => _aircraft = _tracker.place());
+  }
+
+  /// Asks for the phone's precise fix at most once a minute while the
+  /// aircraft layer is polling. Only the tracker's placement sees it; the
+  /// request to adsb.lol takes the cell alone.
+  void _readPrecise() {
+    final now = _now();
+    final asked = _preciseAskedAt;
+    if (asked != null &&
+        !now.isBefore(asked) &&
+        now.difference(asked) < const Duration(minutes: 1)) {
+      return;
+    }
+    _preciseAskedAt = now;
+    final generation = _preciseGeneration;
+    unawaited(
+      ref.read(skyPreciseLocationSourceProvider).read().then((fix) {
+        if (!mounted || generation != _preciseGeneration || !_tracker.polling) {
+          return;
+        }
+        _tracker.precise = fix;
+      }),
+    );
   }
 
   Future<void> _toggleAircraft() async {
@@ -826,13 +868,21 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
     final age =
         _now().difference(_tracker.snapshot?.receivedAt ?? _now()) +
         r.positionAge;
+    final precise = _tracker.usesPrecise;
+    final direction = precise
+        ? 'Direction is worked out on this phone from your precise location, '
+              'which is not sent or saved.'
+        : 'Direction is approximate: it is worked out from your rough '
+              '(about 11 km) location, so a plane close by can be tens of '
+              'degrees off; one far away, a few.';
     final lines = [
       'Altitude: ${skyAircraftLabel(fix).split(' ').skip(1).join(' ')} '
           '(${r.geometric ? 'GPS' : 'pressure'})',
       if (r.track case final track?)
         'Heading: ${track.round()}° (${_compass[((track + 22.5) % 360 ~/ 45) % 8]})',
       if (r.groundSpeed case final speed?) 'Speed: ${speed.round()} knots',
-      'Seen from your area: ${fix.look.azimuth.round()}° around, '
+      '${precise ? 'Seen from here' : 'Seen from your area'}: '
+          '${fix.look.azimuth.round()}° around, '
           '${fix.look.elevation.round()}° up, '
           '${(fix.look.range / 1000).round()} km away',
       'Position ${age.inSeconds} s old'
@@ -845,10 +895,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
         title: Text(r.callsign ?? 'Aircraft'),
         content: SingleChildScrollView(
           child: Text(
-            '${lines.join('\n')}\n\n'
-            'Direction is approximate: it is worked out from your rough '
-            '(about 11 km) location, so a plane close by can be tens of '
-            'degrees off; one far away, a few.\n\n$aircraftAttribution',
+            '${lines.join('\n')}\n\n$direction\n\n$aircraftAttribution',
           ),
         ),
         actions: [
@@ -1179,7 +1226,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
         ? 'loading…'
         : _tracker.outOfDate
         ? 'data out of date.'
-        : '$count above the horizon, positions approximate.';
+        : '$count above the horizon.';
     return 'Aircraft (adsb.lol, ODbL): ${problem ?? what}';
   }
 
@@ -1403,6 +1450,12 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
               ),
             ],
             if (_showAircraft) Text(_aircraftStatus, style: dim),
+            if (_showAircraft && _cell != null && !_tracker.usesPrecise)
+              Text(
+                aircraftApproximateNote,
+                key: const ValueKey('sky-aircraft-approximate'),
+                style: dim,
+              ),
             if (_showSatellites) Text(_satelliteStatus, style: dim),
             if (near.isNotEmpty)
               SingleChildScrollView(

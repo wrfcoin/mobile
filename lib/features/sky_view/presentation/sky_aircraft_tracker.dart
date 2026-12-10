@@ -10,6 +10,7 @@ import '../../weather/domain/models/coarse_location.dart';
 import '../data/sky_aircraft.dart';
 import '../data/sky_aircraft_source.dart';
 import '../domain/sky_aircraft_position.dart';
+import '../domain/sky_observer.dart';
 
 enum AircraftProblem {
   /// The feed's daily allowance for this network is used up.
@@ -98,12 +99,32 @@ class SkyAircraftTracker extends ChangeNotifier {
   AircraftProblem? get problem => _problem;
   bool get enabled => _enabled;
 
+  /// The phone's precise fix, used only to place planes on this phone. The
+  /// feed is always asked with the cell (see [_poll]): this never reaches it.
+  PreciseObserver? _precise;
+
+  /// Sets or clears the precise fix. Null means approximate directions.
+  set precise(PreciseObserver? value) {
+    if (identical(value, _precise)) return;
+    _precise = value;
+    notifyListeners();
+  }
+
+  /// True when planes are placed from the phone's precise fix rather than
+  /// the cell centre.
+  bool get usesPrecise {
+    final precise = _precise, cell = _cell;
+    return _enabled && precise != null && cell != null && precise.isIn(cell);
+  }
+
   void update({
     required bool enabled,
     required bool active,
     required CoarseLocation? cell,
   }) {
     if (enabled == _enabled && active == _active && cell == _cell) return;
+    // The precise fix lives only while the layer is on and showing.
+    if (!enabled || !active) _precise = null;
     if (cell != _cell || !enabled) {
       // Positions belong to the cell they were asked for.
       _snapshot = null;
@@ -127,7 +148,7 @@ class SkyAircraftTracker extends ChangeNotifier {
   List<SkyAircraftFix> place() {
     final snapshot = _snapshot, cell = _cell;
     if (!_enabled || snapshot == null || cell == null) return const [];
-    return placeAircraft(snapshot, _now().toUtc(), cell);
+    return placeAircraft(snapshot, _now().toUtc(), cell, precise: _precise);
   }
 
   /// True when there was data but every position has aged past drawing.
@@ -230,6 +251,7 @@ class SkyAircraftTracker extends ChangeNotifier {
   @override
   void dispose() {
     _stop();
+    _precise = null;
     super.dispose();
   }
 }

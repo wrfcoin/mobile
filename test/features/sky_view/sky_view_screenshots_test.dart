@@ -15,10 +15,12 @@ import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_aircraft.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_aircraft_source.dart';
+import 'package:wrfcoin_mobile/features/sky_view/data/sky_precise_location.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_satellites.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_sensors.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_star_catalog.dart';
 import 'package:wrfcoin_mobile/features/sky_view/domain/sky_attitude.dart';
+import 'package:wrfcoin_mobile/features/sky_view/domain/sky_observer.dart';
 import 'package:wrfcoin_mobile/features/weather/data/weather_location_resolver.dart';
 import 'package:wrfcoin_mobile/features/weather/domain/models/coarse_location.dart';
 import 'package:wrfcoin_mobile/features/weather/presentation/screens/ar_viewer_screen.dart';
@@ -55,6 +57,14 @@ class _Groups implements SatelliteSource {
           .readAsStringSync();
 }
 
+/// Precise location denied (null) or granted (a fix inside the cell).
+class _Precise implements SkyPreciseLocationSource {
+  const _Precise(this.fix);
+  final PreciseObserver? fix;
+  @override
+  Future<PreciseObserver?> read() async => fix;
+}
+
 class _Resolver extends WeatherLocationResolver {
   @override
   Future<WeatherLocationResult> resolve() async =>
@@ -87,6 +97,8 @@ void main() {
     ('aircraft-phone-390', Size(390, 844), true),
     ('aircraft-desktop-1280', Size(1280, 800), true),
     ('aircraft-notice-phone-390', Size(390, 844), false),
+    // Same scene, precise location allowed: no "approximate directions" note.
+    ('aircraft-precise-phone-390', Size(390, 844), true),
     ('satellites-phone-390', Size(390, 844), false),
     ('satellites-desktop-1280', Size(1280, 800), false),
     ('satellites-notice-phone-390', Size(390, 844), false),
@@ -126,6 +138,14 @@ void main() {
             ),
             weatherLocationResolverProvider.overrideWithValue(_Resolver()),
             skyAircraftSourceProvider.overrideWithValue(_Fixture()),
+            // aircraft-* without "precise": permission denied, the fallback.
+            skyPreciseLocationSourceProvider.overrideWithValue(
+              _Precise(
+                name.contains('precise')
+                    ? const PreciseObserver(37.7612, -122.4271)
+                    : null,
+              ),
+            ),
             skySatelliteSourceProvider.overrideWithValue(_Groups()),
           ],
           child: MaterialApp(
