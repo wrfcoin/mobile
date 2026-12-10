@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -34,45 +35,39 @@ class GeolocatorPreciseLocationSource implements SkyPreciseLocationSource {
   /// and the map uses the cell.
   static const timeLimit = Duration(seconds: 10);
 
-  /// How long after starting updates the native stop is held back, unless a
-  /// position or error arrives first (which proves the request registered).
+  /// The update request. On Android it goes through the platform
+  /// LocationManager, not Play services' fused provider.
   ///
-  /// The Android plugin (geolocator_android 5.1.1) registers for updates only
-  /// after an asynchronous location-settings check. A stop that lands before
-  /// that check finishes removes nothing, and the late registration is never
-  /// removed. Holding the stop until the request has registered closes that
-  /// race in practice. The caller is answered at once either way, and nothing
-  /// the platform sends after a cancel is used.
-  static const registerGrace = Duration(seconds: 3);
+  /// Why: in geolocator_android 5.1.1 the fused client registers only after
+  /// an asynchronous location-settings check, so a stop that lands during the
+  /// check removes nothing and the late registration is never removed. The
+  /// LocationManager client registers synchronously while the stream is
+  /// being listened to, on the main thread, before any stop can run, so
+  /// cancelling the subscription always removes it.
+  static LocationSettings get settings =>
+      defaultTargetPlatform == TargetPlatform.android
+      ? AndroidSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: timeLimit,
+          forceLocationManager: true,
+        )
+      : const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: timeLimit,
+        );
 
   @override
   SkyPreciseRead read() {
     final done = Completer<PreciseObserver?>();
-    var cancelled = false, registered = false;
+    var cancelled = false;
     StreamSubscription<Position>? updates;
-    Timer? grace;
-
-    // Cancelling the last listener stops the native location request; only
-    // once the request has registered (see [registerGrace]).
-    void stopNative() {
-      if (!registered) return;
-      grace?.cancel();
-      grace = null;
-      final subscription = updates;
-      updates = null;
-      unawaited(subscription?.cancel());
-    }
 
     void finish(PreciseObserver? fix) {
+      final subscription = updates;
+      updates = null;
+      // Cancelling the last listener stops the native location request.
+      unawaited(subscription?.cancel());
       if (!done.isCompleted) done.complete(fix);
-      stopNative();
-    }
-
-    /// The platform answered, so its request is registered.
-    void heard(PreciseObserver? fix) {
-      registered = true;
-      // After a cancel, [done] is complete and this fix is dropped.
-      finish(fix);
     }
 
     Future<void> run() async {
@@ -92,25 +87,14 @@ class GeolocatorPreciseLocationSource implements SkyPreciseLocationSource {
         if (cancelled) return;
         if (!servicesOn) return finish(null);
         // A stream rather than getCurrentPosition: its subscription can be
-        // cancelled, which removes the native request.
-        updates =
-            Geolocator.getPositionStream(
-              locationSettings: const LocationSettings(
-                accuracy: LocationAccuracy.high,
-                timeLimit: timeLimit,
-              ),
-            ).listen(
-              (position) => heard(_observer(position)),
-              onError: (Object _) => heard(null),
-              onDone: () => heard(null),
+        // cancelled, which removes the native request (see [settings]).
+        updates = Geolocator.getPositionStream(locationSettings: settings)
+            .listen(
+              (position) => finish(_observer(position)),
+              onError: (Object _) => finish(null),
+              onDone: () => finish(null),
               cancelOnError: true,
             );
-        grace = Timer(registerGrace, () {
-          grace = null;
-          registered = true;
-          // Cancelled meanwhile: the held-back stop runs now.
-          if (done.isCompleted) stopNative();
-        });
       } catch (_) {
         // Deliberately silent: no log line, the error could carry the fix.
         finish(null);

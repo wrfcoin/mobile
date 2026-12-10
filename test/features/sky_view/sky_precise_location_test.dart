@@ -46,12 +46,16 @@ class _Platform {
         onListen: (arguments, events) {
           listens++;
           sink = events;
+          listenArguments = arguments as Map?;
+          final fused = listenArguments?['forceLocationManager'] != true;
           final after = registerAfter;
-          if (after == null) {
+          if (!fused || after == null) {
+            // geolocator_android's LocationManager client registers inside
+            // onListen, before any stop can be handled.
             registered = true;
           } else {
-            // Like geolocator_android: the request registers only after an
-            // asynchronous settings check, whether or not a stop came first.
+            // Its fused client registers only after an asynchronous settings
+            // check, whether or not a stop came first.
             Timer(after, () {
               registered = true;
               if (stoppedBeforeRegistered) leaked = true;
@@ -83,6 +87,7 @@ class _Platform {
   final bool servicesOn, sendFix;
   final double altitudeAccuracy;
   final Duration? registerAfter;
+  Map<Object?, Object?>? listenArguments;
   bool registered = false, stoppedBeforeRegistered = false, leaked = false;
   final calls = <String>[];
   Completer<void>? permissionGate;
@@ -147,15 +152,16 @@ void main() {
     expect(platform.cancels, 1);
   });
 
-  testWidgets('cancel while waiting for a fix: answered at once, native stop '
-      'after the grace', (tester) async {
+  testWidgets('cancel while waiting for a fix stops the request at once', (
+    tester,
+  ) async {
     final platform = _Platform(permission: 2, sendFix: false);
     final read = source.read();
     await tester.pump();
     expect(platform.listens, 1);
     read.cancel();
     expect(await read.result, isNull);
-    await tester.pump(GeolocatorPreciseLocationSource.registerGrace);
+    await tester.pump();
     expect(platform.cancels, 1);
     // A fix the platform still sends is not delivered.
     platform.sink?.success(_fix);
@@ -163,9 +169,11 @@ void main() {
     expect(await read.result, isNull);
   });
 
-  testWidgets('a request that registers late is still stopped (plugin race)', (
+  testWidgets('a stop during the settings check leaves no native request', (
     tester,
   ) async {
+    // The fused provider would register 1 s after listen (the plugin race);
+    // the LocationManager path registers inside listen.
     final platform = _Platform(
       permission: 2,
       sendFix: false,
@@ -174,12 +182,13 @@ void main() {
     final read = source.read();
     await tester.pump(const Duration(milliseconds: 100));
     expect(platform.listens, 1);
-    // Off before the platform has registered its request.
+    expect(platform.listenArguments?['forceLocationManager'], isTrue);
+    expect(platform.listenArguments?['foregroundNotificationConfig'], isNull);
     read.cancel();
     expect(await read.result, isNull);
-    await tester.pump(const Duration(seconds: 5));
-    expect(platform.registered, isTrue);
+    await tester.pump();
     expect(platform.cancels, 1);
+    await tester.pump(const Duration(seconds: 5));
     expect(platform.leaked, isFalse);
   });
 
