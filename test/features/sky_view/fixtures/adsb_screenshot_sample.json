@@ -1,0 +1,68 @@
+{
+ "_comment": "Synthetic readsb v2 answer for the PR screenshots: invented callsigns placed south-southeast of 37.8,-122.4.",
+ "ac": [
+  {
+   "hex": "fff100",
+   "flight": "TEST101 ",
+   "alt_baro": 34500,
+   "alt_geom": 35000,
+   "gs": 460,
+   "track": 280,
+   "lat": 37.65638,
+   "lon": -122.29574,
+   "seen_pos": 1.0,
+   "seen": 0.5
+  },
+  {
+   "hex": "fff101",
+   "flight": "TEST202 ",
+   "alt_baro": 10500,
+   "alt_geom": 11000,
+   "gs": 290,
+   "track": 95,
+   "lat": 37.76681,
+   "lon": -122.39412,
+   "seen_pos": 1.0,
+   "seen": 0.5
+  },
+  {
+   "hex": "fff102",
+   "flight": "TEST303 ",
+   "alt_baro": 23500,
+   "alt_geom": 24000,
+   "gs": 410,
+   "track": 10,
+   "lat": 37.63825,
+   "lon": -122.4178,
+   "seen_pos": 1.0,
+   "seen": 0.5
+  },
+  {
+   "hex": "fff103",
+   "flight": "TEST404 ",
+   "alt_baro": 5500,
+   "alt_geom": 6000,
+   "gs": 210,
+   "track": 200,
+   "lat": 37.79014,
+   "lon": -122.38958,
+   "seen_pos": 1.0,
+   "seen": 0.5
+  },
+  {
+   "hex": "fff104",
+   "flight": "        ",
+   "alt_baro": 37500,
+   "alt_geom": 38000,
+   "gs": 480,
+   "track": 320,
+   "lat": 37.50121,
+   "lon": -122.26353,
+   "seen_pos": 1.0,
+   "seen": 0.5
+  }
+ ],
+ "msg": "No error",
+ "now": 1799990000000,
+ "total": 5
+}
