@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/datasources/wallet_remote_datasource.dart';
+import 'package:wrfcoin_mobile/features/wallet/domain/pq_upgrade_notice.dart';
 import 'package:wrfcoin_mobile/services/crypto/pq_hybrid.dart';
 import 'package:wrfcoin_mobile/services/crypto/signed_transfer.dart';
 import 'package:wrfcoin_mobile/services/crypto/transparent_transfer_authorization.dart';
@@ -122,6 +123,7 @@ void main() {
         final res = await ds.submitTaggedKeyUpgrade(
           address: account.classicalAddress,
           account: account,
+          stationOwnerAcknowledged: true,
         );
         expect(res['hash'], 'pq-upgrade-mobile-1');
 
@@ -155,6 +157,7 @@ void main() {
           ds.submitTaggedKeyUpgrade(
             address: account.classicalAddress,
             account: account,
+            stationOwnerAcknowledged: true,
           ),
           throwsStateError,
         );
@@ -163,6 +166,48 @@ void main() {
       }
     },
   );
+
+  test(
+    'submitTaggedKeyUpgrade refuses without the station-owner acknowledgement',
+    () async {
+      final recorder = _PqRecorder();
+      final ds = WalletRemoteDataSource(
+        recorder.dio(),
+        signingDomain: domain,
+      );
+      final account = await HybridPqAccount.deriveFromMnemonic(mnemonic);
+
+      try {
+        await expectLater(
+          ds.submitTaggedKeyUpgrade(
+            address: account.classicalAddress,
+            account: account,
+            stationOwnerAcknowledged: false,
+          ),
+          throwsStateError,
+        );
+        // Refused before any request: no status read, no upgrade post.
+        expect(recorder.requests, isEmpty);
+      } finally {
+        account.destroy();
+      }
+    },
+  );
+
+  test('station-owner notice uses neutral product wording', () {
+    final banned = RegExp(
+      r'attack|vulnerab|exploit|steal|hijack|weakness|insecure|old key',
+    );
+    for (final text in [
+      pqUpgradeStationNotice,
+      pqUpgradeStationOwnerNotice,
+      pqUpgradeStationConfirmLabel,
+    ]) {
+      expect(text, contains('later release'));
+      expect(banned.hasMatch(text.toLowerCase()), isFalse);
+    }
+    expect(pqUpgradeStationOwnerTitle, 'You own a station — please wait');
+  });
 
   test(
     'sendHybridPqTransaction fetches nonce and posts verifiable tagged_key_auth',

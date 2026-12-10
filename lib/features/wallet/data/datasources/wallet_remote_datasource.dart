@@ -8,6 +8,7 @@ import '../../../../services/api/api_client.dart';
 import '../../../../services/crypto/pq_hybrid.dart';
 import '../../../../services/crypto/signed_transfer.dart';
 import '../../../../services/crypto/wallet_setup_service.dart';
+import '../../domain/pq_upgrade_notice.dart';
 import '../models/tagged_key_status.dart';
 import '../models/transfer_fee.dart';
 import '../models/transaction_model.dart';
@@ -270,10 +271,22 @@ class WalletRemoteDataSource {
 
   /// Submits a dual-authorized `TransactionType::TaggedKeyUpgrade` payload
   /// upgrading a classical Ed25519 account to [account]'s hybrid PQ key.
+  ///
+  /// [stationOwnerAcknowledged] must be true: the calling screen showed
+  /// [pqUpgradeStationNotice] (and, for an account that owns a station,
+  /// [pqUpgradeStationOwnerNotice] with the [pqUpgradeStationConfirmLabel]
+  /// tick) and the person confirmed. Managing stations with an upgraded
+  /// account is coming in a later release. False refuses before any request.
   Future<Map<String, dynamic>> submitTaggedKeyUpgrade({
     required String address,
     required HybridPqAccount account,
+    required bool stationOwnerAcknowledged,
   }) async {
+    if (!stationOwnerAcknowledged) {
+      throw StateError(
+        'Show the station-owner notice and get confirmation before upgrading',
+      );
+    }
     final canonical = address.trim().toLowerCase();
     if (!_launchAddress.hasMatch(canonical)) {
       throw ArgumentError('address must be a 0x-prefixed chain address');
