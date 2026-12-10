@@ -176,7 +176,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
       ref.read(skyAircraftCooldownStoreProvider),
     )..addListener(_onAircraft);
     _satTracker = SkySatelliteTracker(
-      ref.read(skySatelliteSourceProvider),
+      ref.read(skySatelliteLoaderProvider),
       _now,
     )..addListener(_onSatellites);
     WidgetsBinding.instance.addObserver(this);

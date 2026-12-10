@@ -17,8 +17,7 @@ class SkySatelliteTracker extends ChangeNotifier {
   final SatelliteCatalogLoader _loader;
   final DateTime Function() _now;
 
-  SkySatelliteTracker(SatelliteSource source, this._now)
-    : _loader = SatelliteCatalogLoader(source);
+  SkySatelliteTracker(this._loader, this._now);
 
   bool _enabled = false, _active = false, _loading = false;
   CoarseLocation? _cell;

@@ -125,11 +125,12 @@ final skySatelliteSourceProvider = Provider<SatelliteSource>(
   (ref) => CelestrakSatelliteSource(),
 );
 
-const _tleKey = 'sky_view.satellite_tle';
-const _fetchedKey = 'sky_view.satellite_fetched_at';
+String _tleKey(String group) => 'sky_view.satellite_tle.$group';
+String _fetchedKey(String group) => 'sky_view.satellite_fetched_at.$group';
 const _blockedKey = 'sky_view.satellite_blocked_until';
 
-/// The orbits on hand and when they were fetched.
+/// The orbits on hand. [fetchedAt] is the newest group's download time, so it
+/// changes whenever any group is refreshed.
 class SatelliteCatalog {
   final List<SatelliteElements> satellites;
   final DateTime fetchedAt;
@@ -138,81 +139,174 @@ class SatelliteCatalog {
 
 enum SatelliteProblem { unavailable }
 
-/// Keeps the downloaded element sets on the phone and asks CelesTrak at most
-/// once per [satelliteRefresh], and not at all while a failure's wait runs.
+/// Phone storage with a memory copy, so the download rules hold even when
+/// shared_preferences cannot be opened or written.
+class _Store {
+  final SharedPreferences? prefs;
+  final Map<String, String> memory;
+  _Store(this.prefs, this.memory);
+
+  /// Memory first: it holds this run's latest writes even if the phone
+  /// store refused one.
+  String? get(String key) {
+    final remembered = memory[key];
+    if (remembered != null) return remembered;
+    try {
+      return prefs?.getString(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> set(String key, String value) async {
+    memory[key] = value;
+    try {
+      await prefs?.setString(key, value);
+    } catch (_) {
+      // Memory still holds it for this run of the app.
+    }
+  }
+
+  Future<void> remove(String key) async {
+    memory.remove(key);
+    try {
+      await prefs?.remove(key);
+    } catch (_) {
+      // As above.
+    }
+  }
+}
+
+/// Keeps each group's element sets on the phone with its own download time
+/// and asks CelesTrak for a group at most once per [satelliteRefresh], and
+/// for nothing while a failure's wait runs. A refresh that stops part way
+/// (an error or the map closing) keeps the groups that arrived, and the next
+/// one asks only for the rest.
 class SatelliteCatalogLoader {
   final SatelliteSource source;
-  SatelliteCatalogLoader(this.source);
+  final Future<SharedPreferences> Function() _prefs;
+
+  /// Used when phone storage fails; lives as long as this loader (the app,
+  /// through [skySatelliteLoaderProvider]).
+  final _memory = <String, String>{};
+
+  SatelliteCatalogLoader(
+    this.source, {
+    Future<SharedPreferences> Function()? prefs,
+  }) : _prefs = prefs ?? SharedPreferences.getInstance;
 
   /// Requests made, for tests.
   int requests = 0;
 
-  /// The best catalog available at [now]: the cache when fresh, otherwise a
-  /// new download, otherwise a stale cache. The problem is set when a
-  /// download was needed and failed or is held back.
+  /// The best catalog available at [now]: fresh groups from the cache, due
+  /// groups downloaded, stale ones kept when a download fails or is held
+  /// back. The problem is set when a download was needed and failed or is
+  /// held back.
   Future<(SatelliteCatalog?, SatelliteProblem?)> load(
     DateTime now, {
     CancelToken? cancel,
   }) async {
     SharedPreferences? prefs;
     try {
-      prefs = await SharedPreferences.getInstance();
+      prefs = await _prefs();
     } catch (_) {
       prefs = null;
     }
-    final cached = _cached(prefs);
-    if (cached != null) {
-      final age = now.difference(cached.fetchedAt);
-      if (!age.isNegative && age < satelliteRefresh) return (cached, null);
-    }
-    var blocked = DateTime.tryParse(prefs?.getString(_blockedKey) ?? '');
-    // No wait is longer than [satelliteRefresh]; a later one means the clock
-    // was set back, so cut it down and store the cut.
-    final latest = now.add(satelliteRefresh);
-    if (blocked != null && blocked.isAfter(latest)) {
-      blocked = latest;
-      await prefs?.setString(_blockedKey, latest.toIso8601String());
-    }
-    if (blocked != null && now.isBefore(blocked)) {
-      return (cached, SatelliteProblem.unavailable);
-    }
-    final texts = <String>[];
-    try {
-      for (final group in satelliteGroups) {
-        requests++;
-        texts.add(await source.fetchGroup(group, cancel: cancel));
+    final store = _Store(prefs, _memory);
+
+    final texts = <String, String>{};
+    final due = <String>[];
+    DateTime? newest;
+    for (final group in satelliteGroups) {
+      final text = store.get(_tleKey(group));
+      final at = DateTime.tryParse(store.get(_fetchedKey(group)) ?? '');
+      if (text != null && at != null) {
+        texts[group] = text;
+        if (newest == null || at.isAfter(newest)) newest = at.toUtc();
       }
-    } on SatelliteFeedError catch (e) {
-      await prefs?.setString(_blockedKey, now.add(e.wait).toIso8601String());
-      return (cached, SatelliteProblem.unavailable);
-    } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) return (cached, null);
-      await prefs?.setString(
-        _blockedKey,
-        now.add(const Duration(minutes: 15)).toIso8601String(),
-      );
-      return (cached, SatelliteProblem.unavailable);
+      final age = at == null ? null : now.difference(at);
+      final fresh =
+          text != null &&
+          age != null &&
+          !age.isNegative &&
+          age < satelliteRefresh;
+      if (!fresh) due.add(group);
     }
-    final text = texts.join('\n');
-    final parsed = parseTle(text);
-    if (parsed.isEmpty) {
-      await prefs?.setString(
-        _blockedKey,
-        now.add(satelliteRefresh).toIso8601String(),
-      );
-      return (cached, SatelliteProblem.unavailable);
+
+    SatelliteProblem? problem;
+    if (due.isNotEmpty) {
+      var blocked = DateTime.tryParse(store.get(_blockedKey) ?? '');
+      // No wait is longer than [satelliteRefresh]; a later one means the
+      // clock was set back, so cut it down and store the cut.
+      final latest = now.add(satelliteRefresh);
+      if (blocked != null && blocked.isAfter(latest)) {
+        blocked = latest;
+        await store.set(_blockedKey, latest.toIso8601String());
+      }
+      if (blocked != null && now.isBefore(blocked)) {
+        problem = SatelliteProblem.unavailable;
+      } else {
+        problem = await _download(due, now, store, texts, cancel);
+        // Newest download time among the groups on hand now.
+        newest = null;
+        for (final group in texts.keys) {
+          final at = DateTime.tryParse(store.get(_fetchedKey(group)) ?? '');
+          if (at != null && (newest == null || at.isAfter(newest))) {
+            newest = at.toUtc();
+          }
+        }
+      }
     }
-    await prefs?.setString(_tleKey, text);
-    await prefs?.setString(_fetchedKey, now.toIso8601String());
-    await prefs?.remove(_blockedKey);
-    return (SatelliteCatalog(parsed, now), null);
+
+    final parsed = parseTle(
+      [for (final g in satelliteGroups) ?texts[g]].join('\n'),
+    );
+    if (parsed.isEmpty || newest == null) return (null, problem);
+    return (SatelliteCatalog(parsed, newest), problem);
   }
 
-  SatelliteCatalog? _cached(SharedPreferences? prefs) {
-    final text = prefs?.getString(_tleKey);
-    final at = DateTime.tryParse(prefs?.getString(_fetchedKey) ?? '');
-    if (text == null || at == null) return null;
-    final parsed = parseTle(text);
-    return parsed.isEmpty ? null : SatelliteCatalog(parsed, at.toUtc());
+  /// Downloads [due] groups in order, storing each as it arrives. Stops at the
+  /// first failure and stores the wait; a cancel stops quietly.
+  Future<SatelliteProblem?> _download(
+    List<String> due,
+    DateTime now,
+    _Store store,
+    Map<String, String> texts,
+    CancelToken? cancel,
+  ) async {
+    for (final group in due) {
+      final String text;
+      try {
+        requests++;
+        text = await source.fetchGroup(group, cancel: cancel);
+      } on SatelliteFeedError catch (e) {
+        await store.set(_blockedKey, now.add(e.wait).toIso8601String());
+        return SatelliteProblem.unavailable;
+      } on DioException catch (e) {
+        if (e.type == DioExceptionType.cancel) return null;
+        await store.set(
+          _blockedKey,
+          now.add(const Duration(minutes: 15)).toIso8601String(),
+        );
+        return SatelliteProblem.unavailable;
+      }
+      if (parseTle(text).isEmpty) {
+        await store.set(
+          _blockedKey,
+          now.add(satelliteRefresh).toIso8601String(),
+        );
+        return SatelliteProblem.unavailable;
+      }
+      await store.set(_tleKey(group), text);
+      await store.set(_fetchedKey(group), now.toIso8601String());
+      texts[group] = text;
+    }
+    await store.remove(_blockedKey);
+    return null;
   }
 }
+
+/// One loader for the app, so its memory copy outlives a visit to the map.
+final skySatelliteLoaderProvider = Provider<SatelliteCatalogLoader>(
+  (ref) => SatelliteCatalogLoader(ref.read(skySatelliteSourceProvider)),
+);

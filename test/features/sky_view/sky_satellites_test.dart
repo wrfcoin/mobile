@@ -23,10 +23,14 @@ double _azDiff(double a, double b) {
 class _Groups implements SatelliteSource {
   final calls = <String>[];
   Object? failWith;
+
+  /// Fails only this group, as when the second request of a refresh fails.
+  final failGroup = <String, Object>{};
   @override
   Future<String> fetchGroup(String group, {CancelToken? cancel}) async {
     calls.add(group);
     if (failWith case final e?) throw e;
+    if (failGroup[group] case final e?) throw e;
     return _read('celestrak_${group}_sample.tle');
   }
 }
@@ -256,6 +260,74 @@ void main() {
         expect(catalog, isNotNull);
       },
     );
+
+    test('a failed second group keeps the first; only it is retried', () async {
+      groups.failGroup['visual'] = const SatelliteFeedError(503);
+      final (partial, problem) = await loader.load(t0);
+      expect(groups.calls, ['stations', 'visual']);
+      expect(problem, SatelliteProblem.unavailable);
+      // The stations that did arrive are shown.
+      expect(partial!.satellites.map((s) => s.norad), contains('25544'));
+      // Within the wait: nothing at all.
+      await loader.load(t0.add(const Duration(minutes: 14)));
+      expect(groups.calls, hasLength(2));
+      // After it: only the missing group, not stations again.
+      groups.failGroup.clear();
+      final (full, _) = await loader.load(t0.add(const Duration(minutes: 16)));
+      expect(groups.calls, ['stations', 'visual', 'visual']);
+      expect(full!.satellites.length, greaterThan(partial.satellites.length));
+      // Each group then keeps its own 2 h.
+      await loader.load(t0.add(const Duration(minutes: 119)));
+      expect(groups.calls, hasLength(3));
+      await loader.load(t0.add(const Duration(minutes: 121)));
+      expect(groups.calls, ['stations', 'visual', 'visual', 'stations']);
+    });
+
+    test(
+      'a refresh interrupted between groups resumes at the second',
+      () async {
+        groups.failGroup['visual'] = DioException(
+          requestOptions: RequestOptions(),
+          type: DioExceptionType.cancel,
+        );
+        await loader.load(t0);
+        groups.failGroup.clear();
+        // A fresh visit (new loader, same phone storage) a minute later.
+        final again = SatelliteCatalogLoader(groups);
+        await again.load(t0.add(const Duration(minutes: 1)));
+        expect(groups.calls, ['stations', 'visual', 'visual']);
+      },
+    );
+
+    group('without phone storage', () {
+      late SatelliteCatalogLoader memoryOnly;
+      setUp(() {
+        memoryOnly = SatelliteCatalogLoader(
+          groups,
+          prefs: () async => throw StateError('no store'),
+        );
+      });
+
+      test('a download still lasts 2 h', () async {
+        final (first, _) = await memoryOnly.load(t0);
+        expect(first, isNotNull);
+        for (var m = 10; m < 120; m += 10) {
+          final (c, p) = await memoryOnly.load(t0.add(Duration(minutes: m)));
+          expect(c, isNotNull);
+          expect(p, isNull);
+        }
+        expect(groups.calls, hasLength(2));
+      });
+
+      test('a failure still waits 15 min', () async {
+        groups.failWith = const SatelliteFeedError(503);
+        await memoryOnly.load(t0);
+        await memoryOnly.load(t0.add(const Duration(minutes: 10)));
+        expect(groups.calls, hasLength(1));
+        await memoryOnly.load(t0.add(const Duration(minutes: 16)));
+        expect(groups.calls, hasLength(2));
+      });
+    });
 
     test('a network failure also waits 15 min', () async {
       groups.failWith = DioException(

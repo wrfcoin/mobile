@@ -13,8 +13,12 @@ Dio (no interceptors, no redirects). The request names a group, never a location
 CelesTrak's usage policy asks for one download per 2-hour update and for clients to stop after errors. The phone
 follows it:
 
-- The downloaded text and its fetch time are stored on the phone. A cache younger than 2 h is used as is, across map
-  visits and app restarts. A clock set back (negative age) refetches.
+- Each group's text and its own fetch time are stored on the phone as soon as that group arrives. A group younger
+  than 2 h is used as is, across map visits and app restarts, so each group is asked for at most once per 2 h. A
+  refresh that stops part way (an error, or the map closing) keeps the groups that arrived; the next one asks only for
+  the rest. A clock set back (negative age) refetches.
+- If phone storage cannot be opened or written, the app keeps a memory copy of the same cache and waits, so the
+  limits still hold until the app is closed.
 - 500 or 503, or a network failure, waits 15 min; any other non-200, or a body with no valid element sets, waits 2 h.
   The wait is stored too, so reopening the map does not retry early. A stored wait more than 2 h ahead (clock set
   back) is cut to 2 h.
