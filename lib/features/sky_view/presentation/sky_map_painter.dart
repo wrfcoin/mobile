@@ -10,6 +10,7 @@ import '../domain/sky_attitude.dart';
 import '../domain/sky_frame.dart';
 import '../domain/sky_moon.dart';
 import '../domain/sky_projection.dart';
+import '../domain/sky_satellite_position.dart';
 import 'sky_star_layer.dart';
 
 const skyBackground = Color(0xFF050B18);
@@ -20,6 +21,7 @@ const _reticleColor = Color(0xCCFFFFFF);
 const _alignColor = Color(0xFFFFC857);
 const _constellationColor = Color(0xB38FB4E0);
 const aircraftColor = Color(0xFF5CE1E6);
+const satelliteColor = Color(0xFFFFC46B);
 
 const _planetColors = <String, Color>{
   'Mercury': Color(0xFFCFC6B8),
@@ -196,6 +198,9 @@ class SkyMapPainter extends CustomPainter {
   /// Live aircraft, empty while the layer is off.
   final List<SkyAircraftFix> aircraft;
 
+  /// Satellites above the horizon, empty while the layer is off.
+  final List<SkySatelliteFix> satellites;
+
   SkyMapPainter({
     required this.pose,
     required this.fixes,
@@ -205,6 +210,7 @@ class SkyMapPainter extends CustomPainter {
     this.frame,
     this.constellations = true,
     this.aircraft = const [],
+    this.satellites = const [],
   }) : super(repaint: pose);
 
   static final _gridPaint = Paint()
@@ -243,6 +249,7 @@ class SkyMapPainter extends CustomPainter {
       );
     }
     final placed = _paintObjects(canvas, size, projection);
+    _paintSatellites(canvas, size, projection, placed);
     _paintAircraft(canvas, size, projection, placed);
     if (layer != null && placedFrame != null && constellations) {
       _paintConstellationNames(canvas, size, projection, placedFrame, placed);
@@ -388,6 +395,49 @@ class SkyMapPainter extends CustomPainter {
     return placed;
   }
 
+  /// A small square per satellite: bright when sunlit, faint in Earth's
+  /// shadow, where it cannot be seen. Names for sunlit ones where there is room,
+  /// the space station first.
+  void _paintSatellites(
+    Canvas canvas,
+    Size size,
+    SkyProjection projection,
+    List<Rect> placed,
+  ) {
+    if (satellites.isEmpty) return;
+    final screen = (Offset.zero & size).inflate(12);
+    final shown = <(SkySatelliteFix, Offset)>[];
+    for (final fix in satellites) {
+      final at = projection.project(fix.direction);
+      if (at == null || !screen.contains(at)) continue;
+      final color = fix.sunlit
+          ? satelliteColor
+          : satelliteColor.withValues(alpha: 0.3);
+      final half = fix.isIss ? 4.0 : 2.5;
+      canvas.drawRect(
+        Rect.fromCenter(center: at, width: half * 2, height: half * 2),
+        Paint()..color = color,
+      );
+      if (fix.sunlit) shown.add((fix, at));
+    }
+    shown.sort((a, b) => (a.$1.isIss ? 0 : 1).compareTo(b.$1.isIss ? 0 : 1));
+    for (final (fix, at) in shown) {
+      final text = labels.get(skySatelliteLabel(fix), satelliteColor, size: 10);
+      final left = at.dx + 7 + text.width > size.width
+          ? at.dx - 7 - text.width
+          : at.dx + 7;
+      final box = Rect.fromLTWH(
+        left,
+        at.dy - text.height / 2,
+        text.width,
+        text.height,
+      );
+      if (placed.any(box.overlaps)) continue;
+      placed.add(box);
+      text.paint(canvas, box.topLeft);
+    }
+  }
+
   /// A small arrowhead along each plane's track, with its callsign and height.
   /// Drawn after the solar system and named stars, so a busy airport does not
   /// hide the Moon's name.
@@ -485,6 +535,7 @@ class SkyMapPainter extends CustomPainter {
       !identical(old.frame, frame) ||
       old.constellations != constellations ||
       !identical(old.aircraft, aircraft) ||
+      !identical(old.satellites, satellites) ||
       !identical(old.pose, pose);
 }
 
@@ -512,4 +563,31 @@ String skyAircraftLabel(SkyAircraftFix fix) {
     grouped.write(digits[i]);
   }
   return '${r.callsign ?? r.hex.toUpperCase()} ${feet < 0 ? '-' : ''}$grouped ft';
+}
+
+/// "ISS" for the space station, otherwise CelesTrak's name.
+String skySatelliteLabel(SkySatelliteFix fix) =>
+    fix.isIss ? 'ISS' : fix.satellite.name;
+
+/// The nearest drawn satellite to a tap.
+SkySatelliteFix? skySatelliteAt(
+  Offset tap,
+  List<SkySatelliteFix> satellites,
+  SkyPose pose,
+  Size size, {
+  double reach = 20,
+}) {
+  final projection = SkyProjection(pose, size);
+  SkySatelliteFix? best;
+  var bestDistance = reach;
+  for (final fix in satellites) {
+    final at = projection.project(fix.direction);
+    if (at == null) continue;
+    final distance = (at - tap).distance;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = fix;
+    }
+  }
+  return best;
 }

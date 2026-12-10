@@ -15,6 +15,7 @@ import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_aircraft.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_aircraft_source.dart';
+import 'package:wrfcoin_mobile/features/sky_view/data/sky_satellites.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_sensors.dart';
 import 'package:wrfcoin_mobile/features/sky_view/data/sky_star_catalog.dart';
 import 'package:wrfcoin_mobile/features/sky_view/domain/sky_attitude.dart';
@@ -44,6 +45,14 @@ class _Fixture implements AircraftSource {
       ),
     ),
   );
+}
+
+/// The recorded CelesTrak groups; never the network.
+class _Groups implements SatelliteSource {
+  @override
+  Future<String> fetchGroup(String group, {CancelToken? cancel}) async =>
+      File('test/features/sky_view/fixtures/celestrak_${group}_sample.tle')
+          .readAsStringSync();
 }
 
 class _Resolver extends WeatherLocationResolver {
@@ -78,7 +87,11 @@ void main() {
     ('aircraft-phone-390', Size(390, 844), true),
     ('aircraft-desktop-1280', Size(1280, 800), true),
     ('aircraft-notice-phone-390', Size(390, 844), false),
+    ('satellites-phone-390', Size(390, 844), false),
+    ('satellites-desktop-1280', Size(1280, 800), false),
+    ('satellites-notice-phone-390', Size(390, 844), false),
   ]) {
+    final satellites = name.startsWith('satellites');
     testWidgets('sky view $name', skip: !_enabled, (tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -87,6 +100,9 @@ void main() {
       SharedPreferences.setMockInitialValues({
         if (aircraft) 'sky_view.aircraft': true,
         if (aircraft) 'sky_view.aircraft_notice_v1': true,
+        if (satellites && !name.contains('notice')) 'sky_view.satellites': true,
+        if (satellites && !name.contains('notice'))
+          'sky_view.satellite_notice_v1': true,
       });
       forgetSkyStarCatalog();
       const channel = MethodChannel('flutter.baseflow.com/geolocator');
@@ -101,11 +117,16 @@ void main() {
           overrides: [
             skySensorsProvider.overrideWithValue(sensors),
             // An evening with Orion and Sirius rising in the southeast.
+            // Satellites: dawn on 10 December 2026, the ISS 67° up (the
+            // recorded element sets are from then).
             skyClockProvider.overrideWithValue(
-              () => DateTime.utc(2027, 1, 15, 5),
+              () => satellites
+                  ? DateTime.utc(2026, 12, 10, 14, 58, 12)
+                  : DateTime.utc(2027, 1, 15, 5),
             ),
             weatherLocationResolverProvider.overrideWithValue(_Resolver()),
             skyAircraftSourceProvider.overrideWithValue(_Fixture()),
+            skySatelliteSourceProvider.overrideWithValue(_Groups()),
           ],
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
@@ -121,12 +142,15 @@ void main() {
       final alt = (90 + 35) * math.pi / 360;
       sensors.rotation.add(
         RotationVectorSample(
-          Quat(
-            math.cos(az) * math.cos(alt),
-            math.cos(az) * math.sin(alt),
-            math.sin(az) * math.sin(alt),
-            math.sin(az) * math.cos(alt),
-          ),
+          // Satellites: straight up, where the ISS passes.
+          satellites
+              ? const Quat(0, 1, 0, 0)
+              : Quat(
+                  math.cos(az) * math.cos(alt),
+                  math.cos(az) * math.sin(alt),
+                  math.sin(az) * math.sin(alt),
+                  math.sin(az) * math.cos(alt),
+                ),
           3,
           -1,
           0,
@@ -135,7 +159,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       if (name.contains('notice')) {
-        await tester.tap(find.byTooltip('Show live aircraft'));
+        await tester.tap(
+          find.byTooltip(satellites ? 'Show satellites' : 'Show live aircraft'),
+        );
         await tester.pumpAndSettle();
       }
       await expectLater(
