@@ -225,6 +225,25 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a page or dialog over the map stops requests', (tester) async {
+    await mount(tester);
+    await enterLocation(tester);
+    await turnOn(tester);
+    expect(source.cells, hasLength(1));
+    // The app stays resumed; only the route on top changes.
+    await tester.tap(find.byTooltip('Location and compass'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      now = now.add(const Duration(seconds: 15));
+      await tester.pump(const Duration(seconds: 15));
+    }
+    expect(source.cells, hasLength(1));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(source.cells, hasLength(2));
+    await unmount(tester);
+  });
+
   testWidgets('positions age out when the feed goes quiet', (tester) async {
     await mount(tester);
     await enterLocation(tester);
@@ -257,6 +276,58 @@ void main() {
     now = now.add(const Duration(minutes: 9));
     await tester.pump(const Duration(seconds: 15));
     expect(source.cells, hasLength(2));
+    await unmount(tester);
+  });
+
+  testWidgets('the daily limit survives closing and reopening the map', (
+    tester,
+  ) async {
+    await mount(tester);
+    await enterLocation(tester);
+    source.failWith = const AircraftRateLimited(Duration(minutes: 10));
+    await turnOn(tester);
+    expect(source.cells, hasLength(1));
+    await unmount(tester);
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // Back two minutes later: the switch is restored, the limit is not over.
+    source.failWith = null;
+    now = now.add(const Duration(minutes: 2));
+    await mount(tester);
+    await enterLocation(tester);
+    for (var i = 0; i < 4; i++) {
+      now = now.add(const Duration(seconds: 15));
+      await tester.pump(const Duration(seconds: 15));
+    }
+    expect(source.cells, hasLength(1));
+    expect(find.textContaining('daily limit'), findsOneWidget);
+
+    // Once Retry-After has passed, polling starts again and clears the limit.
+    now = now.add(const Duration(minutes: 8));
+    await tester.pump(const Duration(seconds: 15));
+    expect(source.cells, hasLength(2));
+    expect(find.textContaining('daily limit'), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('sky_view.aircraft_limited_until_v1'), isNull);
+    await unmount(tester);
+  });
+
+  testWidgets('a stored limit far in the future waits at most a day', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'sky_view.aircraft': true,
+      'sky_view.aircraft_notice_v1': true,
+      'sky_view.aircraft_limited_until_v1': DateTime.utc(2030)
+          .millisecondsSinceEpoch,
+    });
+    await mount(tester);
+    await enterLocation(tester);
+    expect(source.cells, isEmpty);
+    expect(find.textContaining('daily limit'), findsOneWidget);
+    now = now.add(const Duration(hours: 24, seconds: 1));
+    await tester.pump(const Duration(seconds: 15));
+    expect(source.cells, hasLength(1));
     await unmount(tester);
   });
 

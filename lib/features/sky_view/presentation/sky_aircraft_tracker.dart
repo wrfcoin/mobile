@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../weather/domain/models/coarse_location.dart';
 import '../data/sky_aircraft.dart';
@@ -20,6 +22,46 @@ enum AircraftProblem {
 /// Longest wait after repeated failures.
 const _maxBackoff = Duration(minutes: 5);
 
+/// Longest daily-limit wait honoured, also for a stored one.
+const _maxLimitWait = Duration(hours: 24);
+
+/// Keeps the daily-limit deadline beyond one visit to the map, so closing and
+/// reopening Sky View cannot ask again before `Retry-After` has passed.
+abstract class AircraftCooldownStore {
+  Future<DateTime?> load();
+  Future<void> save(DateTime? until);
+}
+
+/// Stores the deadline on the phone (milliseconds since the epoch, UTC).
+class PrefsAircraftCooldownStore implements AircraftCooldownStore {
+  const PrefsAircraftCooldownStore();
+
+  static const key = 'sky_view.aircraft_limited_until_v1';
+
+  @override
+  Future<DateTime?> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final ms = prefs.getInt(key);
+    return ms == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  }
+
+  @override
+  Future<void> save(DateTime? until) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (until == null) {
+      await prefs.remove(key);
+    } else {
+      await prefs.setInt(key, until.toUtc().millisecondsSinceEpoch);
+    }
+  }
+}
+
+final skyAircraftCooldownStoreProvider = Provider<AircraftCooldownStore>(
+  (ref) => const PrefsAircraftCooldownStore(),
+);
+
 /// Polls the aircraft feed only while the layer is on, the map is in the
 /// foreground and there is a cell. Anything else stops the timer and cancels a
 /// request in flight, so a hidden map makes no requests.
@@ -27,7 +69,12 @@ class SkyAircraftTracker extends ChangeNotifier {
   final AircraftSource _source;
   final DateTime Function() _now;
 
-  SkyAircraftTracker(this._source, this._now);
+  SkyAircraftTracker(this._source, this._now, [this._cooldown]) {
+    _restored = _restore();
+  }
+
+  final AircraftCooldownStore? _cooldown;
+  late final Future<void> _restored;
 
   bool _enabled = false, _active = false;
   CoarseLocation? _cell;
@@ -36,6 +83,9 @@ class SkyAircraftTracker extends ChangeNotifier {
   int _generation = 0, _failures = 0;
   bool _inFlight = false;
   DateTime? _waitUntil;
+
+  /// Daily-limit deadline; kept across cells, visits and restarts.
+  DateTime? _limitedUntil;
 
   AircraftSnapshot? _snapshot;
   AircraftProblem? _problem;
@@ -59,7 +109,8 @@ class SkyAircraftTracker extends ChangeNotifier {
       _snapshot = null;
       _problem = null;
       _failures = 0;
-      // A daily limit belongs to the network, not the cell: keep _waitUntil.
+      // A daily limit belongs to the network, not the cell: keep
+      // _limitedUntil.
     }
     _enabled = enabled;
     _active = active;
@@ -87,13 +138,46 @@ class SkyAircraftTracker extends ChangeNotifier {
     return age.isNegative || age > aircraftMaxPositionAge;
   }
 
+  Future<void> _restore() async {
+    try {
+      final until = await _cooldown?.load();
+      if (until == null) return;
+      // A clock set back, or a bad value, never waits longer than a day.
+      final latest = _now().toUtc().add(_maxLimitWait);
+      final restored = until.isAfter(latest) ? latest : until;
+      final current = _limitedUntil;
+      if (current == null || restored.isAfter(current)) {
+        _limitedUntil = restored;
+      }
+    } catch (_) {
+      // No store: the limit lasts for this visit only.
+    }
+  }
+
+  void _persistLimit(DateTime? until) {
+    final store = _cooldown;
+    if (store == null) return;
+    unawaited(store.save(until).catchError((Object _) {}));
+  }
+
   Future<void> _poll() async {
+    final generation = _generation;
+    // Nothing goes out before a stored daily limit has been read.
+    await _restored;
+    if (generation != _generation) return;
     final cell = _cell;
     if (_inFlight || cell == null) return;
     final now = _now().toUtc();
+    final limited = _limitedUntil;
+    if (limited != null && now.isBefore(limited)) {
+      if (_problem != AircraftProblem.limited) {
+        _problem = AircraftProblem.limited;
+        notifyListeners();
+      }
+      return;
+    }
     final wait = _waitUntil;
     if (wait != null && now.isBefore(wait)) return;
-    final generation = _generation;
     final cancel = _cancel = CancelToken();
     _inFlight = true;
     requests++;
@@ -104,10 +188,18 @@ class SkyAircraftTracker extends ChangeNotifier {
       _problem = null;
       _failures = 0;
       _waitUntil = null;
+      if (_limitedUntil != null) {
+        _limitedUntil = null;
+        _persistLimit(null);
+      }
     } on AircraftRateLimited catch (e) {
       if (generation != _generation) return;
       _problem = AircraftProblem.limited;
-      _waitUntil = _now().toUtc().add(e.retryAfter);
+      final until = _now().toUtc().add(
+        e.retryAfter > _maxLimitWait ? _maxLimitWait : e.retryAfter,
+      );
+      _limitedUntil = until;
+      _persistLimit(until);
     } catch (e) {
       if (generation != _generation) return;
       if (e is DioException && e.type == DioExceptionType.cancel) return;

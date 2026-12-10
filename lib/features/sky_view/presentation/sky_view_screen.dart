@@ -110,6 +110,10 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
   bool _aircraftTouched = false;
   List<SkyAircraftFix> _aircraft = const [];
 
+  /// False while another route (a page, dialog or sheet) covers the map with
+  /// the app still in the foreground.
+  bool _routeVisible = true;
+
   // Location.
   WeatherLocationRequest? _locationRequest;
   CoarseLocation? _cell;
@@ -144,14 +148,29 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
   void initState() {
     super.initState();
     registerSkyCatalogLicense();
-    _tracker = SkyAircraftTracker(ref.read(skyAircraftSourceProvider), _now)
-      ..addListener(_onAircraft);
+    _tracker = SkyAircraftTracker(
+      ref.read(skyAircraftSourceProvider),
+      _now,
+      ref.read(skyAircraftCooldownStoreProvider),
+    )..addListener(_onAircraft);
     WidgetsBinding.instance.addObserver(this);
     unawaited(_loadCalibration());
     unawaited(_loadStars());
     _startSensors();
     _startClock();
     WidgetsBinding.instance.addPostFrameCallback((_) => _askForLocation());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = ModalRoute.isCurrentOf(context) ?? true;
+    if (visible == _routeVisible) return;
+    _routeVisible = visible;
+    // After this build: the tracker notifies, which sets state.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(_syncAircraft);
+    });
   }
 
   @override
@@ -500,7 +519,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
     // switch says.
     _tracker.update(
       enabled: _showAircraft && _aircraftNoticeSeen,
-      active: _active,
+      active: _active && _routeVisible,
       cell: _cell,
     );
     _aircraft = _tracker.place();

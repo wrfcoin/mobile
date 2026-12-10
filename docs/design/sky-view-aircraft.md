@@ -25,8 +25,10 @@ available to others.
 
 ## Lifecycle and rate
 
-Polls every 15 s only while the layer is on, the map is in the foreground and a cell is known. Pausing cancels the
-timer and any request in flight. A 429 stops requests until `Retry-After` (1 min to 24 h; 1 h without the header);
+Polls every 15 s only while the layer is on, the app is in the foreground, no other page, dialog or sheet covers the
+map, and a cell is known. Pausing cancels the timer and any request in flight. A 429 stops requests until
+`Retry-After` (1 min to 24 h; 1 h without the header). That deadline is stored on the phone, so closing and reopening
+Sky View or restarting the app does not ask again early; a stored deadline more than 24 h ahead is cut to 24 h.
 other failures back off from 15 s to 5 min. Between polls, positions move along their track at ground speed for at
 most 30 s, then show dimmed where last heard and disappear at 60 s.
 
