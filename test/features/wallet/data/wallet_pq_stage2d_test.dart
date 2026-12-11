@@ -245,7 +245,7 @@ void main() {
     ]) {
       expect(banned.hasMatch(text.toLowerCase()), isFalse, reason: text);
     }
-    expect(pqUpgradeAllowlistNotice, contains('send allowlist'));
+    expect(pqUpgradeAllowlistNotice, contains('on-chain send'));
     expect(pqUpgradeNodeBondNotice, contains('withdraw that bond first'));
   });
 

@@ -42,18 +42,19 @@ const String pqUpgradeStationConfirmLabel =
 
 /// Title of the send-allowlist notice, shown to every account.
 const String pqUpgradeAllowlistTitle =
-    'Finish your send-allowlist changes first';
+    'Finish your on-chain allowlist changes first';
 
 /// Shown to every account before upgrading. An upgraded account cannot change
-/// its existing send allowlist yet.
+/// its existing on-chain send allowlist yet. This is the chain's allowlist
+/// (set on wrfcoin.com), not the app-level one in `send_allowlist.dart`.
 const String pqUpgradeAllowlistNotice =
-    'After the upgrade you cannot change this account\'s send allowlist yet. '
-    'Add or remove any allowlist addresses, and let any waiting changes take '
-    'effect, before you upgrade.';
+    'After the upgrade you cannot change this account\'s on-chain send '
+    'allowlist (set on wrfcoin.com) yet. Add or remove any addresses there, '
+    'and let any waiting changes take effect, before you upgrade.';
 
 /// The tick confirming the allowlist notice.
 const String pqUpgradeAllowlistConfirmLabel =
-    'My send-allowlist changes are finished.';
+    'My on-chain allowlist changes are finished.';
 
 /// Title of the node-bond notice, shown to every account.
 const String pqUpgradeNodeBondTitle = 'Withdraw any node bond first';
