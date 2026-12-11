@@ -276,15 +276,36 @@ class WalletRemoteDataSource {
   /// [pqUpgradeStationNotice] (and, for an account that owns a station,
   /// [pqUpgradeStationOwnerNotice] with the [pqUpgradeStationConfirmLabel]
   /// tick) and the person confirmed. Managing stations with an upgraded
-  /// account is coming in a later release. False refuses before any request.
+  /// account is coming in a later release.
+  ///
+  /// [allowlistAcknowledged] and [nodeBondAcknowledged] must be true: the
+  /// calling screen showed [pqUpgradeAllowlistNotice] and
+  /// [pqUpgradeNodeBondNotice] and the person ticked
+  /// [pqUpgradeAllowlistConfirmLabel] and [pqUpgradeNodeBondConfirmLabel]. An
+  /// upgraded account cannot change its existing send allowlist yet, and the
+  /// upgrade is refused while the account owns a node bond.
+  ///
+  /// Any acknowledgement that is false refuses before any request.
   Future<Map<String, dynamic>> submitTaggedKeyUpgrade({
     required String address,
     required HybridPqAccount account,
     required bool stationOwnerAcknowledged,
+    required bool allowlistAcknowledged,
+    required bool nodeBondAcknowledged,
   }) async {
     if (!stationOwnerAcknowledged) {
       throw StateError(
         'Show the station-owner notice and get confirmation before upgrading',
+      );
+    }
+    if (!allowlistAcknowledged) {
+      throw StateError(
+        'Show the send-allowlist notice and get confirmation before upgrading',
+      );
+    }
+    if (!nodeBondAcknowledged) {
+      throw StateError(
+        'Show the node-bond notice and get confirmation before upgrading',
       );
     }
     final canonical = address.trim().toLowerCase();

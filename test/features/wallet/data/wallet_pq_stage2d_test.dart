@@ -124,6 +124,8 @@ void main() {
           address: account.classicalAddress,
           account: account,
           stationOwnerAcknowledged: true,
+          allowlistAcknowledged: true,
+          nodeBondAcknowledged: true,
         );
         expect(res['hash'], 'pq-upgrade-mobile-1');
 
@@ -158,6 +160,8 @@ void main() {
             address: account.classicalAddress,
             account: account,
             stationOwnerAcknowledged: true,
+            allowlistAcknowledged: true,
+            nodeBondAcknowledged: true,
           ),
           throwsStateError,
         );
@@ -183,6 +187,8 @@ void main() {
             address: account.classicalAddress,
             account: account,
             stationOwnerAcknowledged: false,
+            allowlistAcknowledged: true,
+            nodeBondAcknowledged: true,
           ),
           throwsStateError,
         );
@@ -193,6 +199,55 @@ void main() {
       }
     },
   );
+
+  for (final missing in ['allowlist', 'node bond']) {
+    test(
+      'submitTaggedKeyUpgrade refuses without the $missing acknowledgement',
+      () async {
+        final recorder = _PqRecorder();
+        final ds = WalletRemoteDataSource(
+          recorder.dio(),
+          signingDomain: domain,
+        );
+        final account = await HybridPqAccount.deriveFromMnemonic(mnemonic);
+
+        try {
+          await expectLater(
+            ds.submitTaggedKeyUpgrade(
+              address: account.classicalAddress,
+              account: account,
+              stationOwnerAcknowledged: true,
+              allowlistAcknowledged: missing != 'allowlist',
+              nodeBondAcknowledged: missing != 'node bond',
+            ),
+            throwsStateError,
+          );
+          // Refused before any request: no status read, no upgrade post.
+          expect(recorder.requests, isEmpty);
+        } finally {
+          account.destroy();
+        }
+      },
+    );
+  }
+
+  test('allowlist and node-bond notices use plain wording', () {
+    final banned = RegExp(
+      r'attack|vulnerab|exploit|steal|hijack|weakness|insecure|security|review',
+    );
+    for (final text in [
+      pqUpgradeAllowlistTitle,
+      pqUpgradeAllowlistNotice,
+      pqUpgradeAllowlistConfirmLabel,
+      pqUpgradeNodeBondTitle,
+      pqUpgradeNodeBondNotice,
+      pqUpgradeNodeBondConfirmLabel,
+    ]) {
+      expect(banned.hasMatch(text.toLowerCase()), isFalse, reason: text);
+    }
+    expect(pqUpgradeAllowlistNotice, contains('send allowlist'));
+    expect(pqUpgradeNodeBondNotice, contains('withdraw that bond first'));
+  });
 
   test('station-owner notice uses neutral product wording', () {
     final banned = RegExp(
