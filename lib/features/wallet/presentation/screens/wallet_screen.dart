@@ -13,6 +13,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/wrf_units.dart';
 import '../../../../core/widgets/app_error_widget.dart';
 import '../../../../core/widgets/shimmer_loading.dart';
+import '../../../settings/presentation/widgets/network_widgets.dart';
 import '../../../settings/presentation/widgets/settings_gear_button.dart';
 import '../../data/models/transaction_model.dart';
 import '../providers/passkey_wallet_provider.dart';
@@ -45,7 +46,14 @@ class WalletScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Wallet'),
+        // Keep the badge beside the title when the optional actions narrow the toolbar.
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [Text('Wallet'), SizedBox(width: 10), NetworkBadge()],
+          ),
+        ),
         actions: [
           if (flags.enableAnalyticsDashboard)
             Semantics(

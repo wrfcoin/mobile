@@ -30,10 +30,10 @@ class WalletRemoteDataSource {
   final TransferSigningDomain _signingDomain;
   final WalletSetupService _walletSetup = WalletSetupService();
 
-  WalletRemoteDataSource(
-    this._dio, {
-    this._signingDomain = TransferSigningDomain.configured,
-  });
+  /// [signingDomain] defaults to the active network's (read when this data
+  /// source is built; a network switch restarts the app).
+  WalletRemoteDataSource(this._dio, {TransferSigningDomain? signingDomain})
+    : _signingDomain = signingDomain ?? TransferSigningDomain.configured;
 
   /// Balance and total earned from the public read
   /// `GET /public/balance/0x<40 hex>` (backend#30, #34).
