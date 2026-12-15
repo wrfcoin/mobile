@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show kReleaseMode;
 
+import '../network/app_network.dart';
+
 class ApiConstants {
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -22,8 +24,12 @@ class ApiConstants {
     return releaseMode ? '' : debugDefaultBaseUrl;
   }
 
-  static String get effectiveBaseUrl =>
-      resolveBaseUrl(configuredUrl: baseUrl, releaseMode: kReleaseMode);
+  /// The active network's API base ([AppNetwork]): `API_BASE_URL` on
+  /// testnet, `MAINNET_API_BASE_URL` on mainnet.
+  static String get effectiveBaseUrl => resolveBaseUrl(
+    configuredUrl: AppNetwork.active.apiBaseUrl,
+    releaseMode: kReleaseMode,
+  );
 
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 30);

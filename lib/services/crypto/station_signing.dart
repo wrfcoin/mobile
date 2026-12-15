@@ -569,9 +569,10 @@ bool _defaultIsForeground() {
 class StationSigningService {
   StationSigningService({
     required this._keyManager,
-    this._domain = TransferSigningDomain.configured,
+    TransferSigningDomain? domain,
     bool Function()? isForeground,
-  }) : _isForeground = isForeground ?? _defaultIsForeground;
+  }) : _domain = domain ?? TransferSigningDomain.configured,
+       _isForeground = isForeground ?? _defaultIsForeground;
 
   final KeyManager _keyManager;
   final TransferSigningDomain _domain;

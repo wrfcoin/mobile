@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/feature_flags/feature_flags.dart';
+import '../../../../core/network/app_network.dart';
 
 const testnetNoticeText =
     'This is a test network. It may be reset without notice. Balances and tokens have no monetary value. No migration to mainnet is promised or implied. Please attach no production bridges, exchange listings or irreplaceable assets.';
@@ -59,6 +60,8 @@ class TestnetNotice extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // The testnet notice belongs to the testnet only.
+    if (AppNetwork.active.isMainnet) return const SizedBox.shrink();
     if (ref.watch(testnetNoticeDismissedProvider)) {
       return const SizedBox.shrink();
     }

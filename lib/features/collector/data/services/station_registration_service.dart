@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/constants/api_constants.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../services/api/api_client.dart';
 import '../../../../services/crypto/collect_key_store.dart';
 import '../../../../services/crypto/signed_transfer.dart';
@@ -55,9 +56,10 @@ class StationRegistrationResult {
 class StationRegistrationService {
   StationRegistrationService({
     required this.apiClient,
-    this._domain = TransferSigningDomain.configured,
+    TransferSigningDomain? domain,
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  }) : _domain = domain ?? TransferSigningDomain.configured,
+       _now = now ?? DateTime.now;
 
   /// SharedPreferences key holding `<stationId>:<collectPubkey>` last confirmed
   /// registered (v2). The old M3 key (`mobile_station_registered_id`, a bare
@@ -65,6 +67,11 @@ class StationRegistrationService {
   /// install that registered under v1 has no collect key on the backend, so it
   /// counts as unregistered and re-registers on its next foreground sync.
   static const registeredStationKey = 'mobile_station_registered_v2';
+
+  /// [registeredStationKey] for the active network: a station registered on
+  /// testnet is not registered on mainnet (testnet keeps the original key).
+  static String get registeredStationPrefsKey =>
+      AppNetwork.scopedKey(registeredStationKey);
 
   static String registrationMarker(String stationId, String collectPubkey) =>
       '$stationId:${collectPubkey.toLowerCase()}';
@@ -83,7 +90,7 @@ class StationRegistrationService {
       final prefs = await SharedPreferences.getInstance();
       // The foreground app and the Workmanager isolate share this value.
       await prefs.reload();
-      return prefs.getString(registeredStationKey) ==
+      return prefs.getString(registeredStationPrefsKey) ==
           registrationMarker(stationId, collectPubkey);
     } catch (_) {
       return false;
@@ -93,7 +100,7 @@ class StationRegistrationService {
   Future<void> forget() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(registeredStationKey);
+      await prefs.remove(registeredStationPrefsKey);
     } catch (_) {}
   }
 
@@ -101,7 +108,7 @@ class StationRegistrationService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-        registeredStationKey,
+        registeredStationPrefsKey,
         registrationMarker(stationId, collectPubkey),
       );
     } catch (_) {}

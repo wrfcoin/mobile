@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 
 import '../../core/constants/api_constants.dart';
+import '../../core/network/app_network.dart';
 import 'signed_transfer.dart';
 import 'wallet_setup_service.dart';
 
@@ -13,6 +14,12 @@ const ed25519WalletLoginDomain = 'wrfcoin_wallet_login_ed25519_v1';
 
 /// What the wallet expects the backend's ed25519 login challenge to name.
 ///
+/// The challenge's purpose line: the backend names the network it serves
+/// (backend wallet-auth-service `walletLoginPurpose`). Testnet's is unchanged.
+String walletLoginPurpose(String network) => network == 'mainnet'
+    ? 'Sign in to WRFCoin Mainnet.'
+    : 'Sign in to WRFCoin Testnet.';
+
 /// The challenge is checked against this BEFORE the wallet key signs it
 /// (backend#1208 review, finding 2): a malicious or compromised backend must
 /// not be able to get the wallet key to sign anything else, such as a
@@ -36,10 +43,13 @@ class Ed25519LoginExpectation {
   /// origin the backend signs into its challenge). Chain and network are the
   /// same `WRFCOIN_CHAIN_ID` / `WRFCOIN_NETWORK_ID` (explicit release chain / testnet) that
   /// transfers are signed for.
+  ///
+  /// On mainnet the origin is always the mainnet API's own origin:
+  /// `WRFCOIN_WALLET_AUTH_ORIGIN` is a testnet override only.
   static Ed25519LoginExpectation configured() {
     const explicitOrigin = String.fromEnvironment('WRFCOIN_WALLET_AUTH_ORIGIN');
     return Ed25519LoginExpectation(
-      origin: explicitOrigin.isNotEmpty
+      origin: explicitOrigin.isNotEmpty && !AppNetwork.active.isMainnet
           ? explicitOrigin
           : originOf(ApiConstants.effectiveBaseUrl) ?? '',
       chainId: TransferSigningDomain.configured.chainId,
@@ -93,7 +103,7 @@ String? ed25519LoginChallengeProblem({
     1: '$host wants you to sign in with your WRFCoin ed25519 account:',
     2: address,
     3: '',
-    4: 'Sign in to WRFCoin Testnet.',
+    4: walletLoginPurpose(expected.network),
     5: '',
     6: 'URI: $origin',
     7: 'Version: 1',
