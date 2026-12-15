@@ -12,7 +12,7 @@ const _testnet = NetworkProfile(
 );
 const _mainnet = NetworkProfile(
   network: WrfNetwork.mainnet,
-  chainId: '001',
+  chainId: '111',
   apiBaseUrl: 'https://mainnet.example.org/api',
 );
 const _both = NetworkCatalog(
@@ -36,7 +36,7 @@ void main() {
     expect(find.text('WRFCoin Mainnet'), findsOneWidget);
     expect(find.text('WRFCoin Testnet'), findsOneWidget);
     expect(find.byKey(const Key('network-badge')), findsOneWidget);
-    expect(find.textContaining('Chain 001'), findsOneWidget);
+    expect(find.textContaining('Chain 111'), findsOneWidget);
 
     // Tapping the active network does nothing.
     await tester.tap(find.byKey(const Key('network-option-testnet')));

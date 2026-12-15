@@ -7,7 +7,7 @@ import 'package:wrfcoin_mobile/services/crypto/ed25519_wallet_login.dart';
 import 'package:wrfcoin_mobile/services/crypto/signed_transfer.dart';
 import 'package:wrfcoin_mobile/services/crypto/transparent_transfer_authorization.dart';
 
-// Mainnet launch (2027-01-01): chain "001", network "mainnet". Test-only URLs.
+// Mainnet launch (2027-01-01): chain "111", network "mainnet". Test-only URLs.
 const _testnet = NetworkProfile(
   network: WrfNetwork.testnet,
   chainId: '888',
@@ -15,7 +15,7 @@ const _testnet = NetworkProfile(
 );
 const _mainnet = NetworkProfile(
   network: WrfNetwork.mainnet,
-  chainId: '001',
+  chainId: '111',
   apiBaseUrl: 'https://mainnet.example.org/api',
 );
 const _both = NetworkCatalog(
@@ -30,6 +30,24 @@ void main() {
   tearDown(AppNetwork.debugReset);
 
   group('which network runs', () {
+    test('the default mainnet chain is 111', () {
+      expect(AppNetwork.mainnetChainId, '111');
+    });
+
+    test('a leading-zero mainnet profile is refused', () {
+      const wrong = NetworkCatalog(
+        testnet: _testnet,
+        mainnet: NetworkProfile(
+          network: WrfNetwork.mainnet,
+          chainId: '001',
+          apiBaseUrl: 'https://mainnet.example.org/api',
+        ),
+        defaultNetwork: WrfNetwork.mainnet,
+      );
+      expect(wrong.selectable, [_testnet]);
+      expect(wrong.resolve('mainnet'), _testnet);
+    });
+
     test('testnet stays the default until the user (or the 01-01 build) picks mainnet', () {
       expect(_both.resolve(null).network, WrfNetwork.testnet);
       expect(_both.resolve('mainnet').network, WrfNetwork.mainnet);
@@ -72,13 +90,13 @@ void main() {
       expect(wrong.resolve('mainnet').network, WrfNetwork.testnet);
     });
 
-    test('chain ids are strings: "001" is mainnet, "1" is not a testnet chain', () {
+    test('mainnet and testnet chain ids cannot be interchanged', () {
       expect(networkProfileProblem(_mainnet), isNull);
       expect(
         networkProfileProblem(
           const NetworkProfile(
             network: WrfNetwork.testnet,
-            chainId: '001',
+            chainId: '111',
             apiBaseUrl: 'https://testnet.example.org/api',
           ),
         ),
@@ -134,9 +152,9 @@ void main() {
     test('signing domain and API base on mainnet', () {
       AppNetwork.debugOverride(_both, saved: 'mainnet');
       expect(TransferSigningDomain.configured,
-          const TransferSigningDomain(chainId: '001', networkId: 'mainnet'));
+          const TransferSigningDomain(chainId: '111', networkId: 'mainnet'));
       expect(ApiConstants.effectiveBaseUrl, 'https://mainnet.example.org/api');
-      expect(Ed25519LoginExpectation.configured().chainId, '001');
+      expect(Ed25519LoginExpectation.configured().chainId, '111');
       expect(Ed25519LoginExpectation.configured().network, 'mainnet');
       expect(Ed25519LoginExpectation.configured().origin, 'https://mainnet.example.org');
     });
@@ -176,10 +194,10 @@ void main() {
             ),
             signature: signature,
           );
-      expect(await verifies('001', 'mainnet'), isTrue);
+      expect(await verifies('111', 'mainnet'), isTrue);
       expect(await verifies('888', 'testnet'), isFalse);
       expect(await verifies('1', 'mainnet'), isFalse);
-      expect(await verifies('001', 'testnet'), isFalse);
+      expect(await verifies('111', 'testnet'), isFalse);
     });
   });
 
@@ -202,7 +220,7 @@ void main() {
         ].join('\n');
     const expected = Ed25519LoginExpectation(
       origin: 'https://mainnet.example.org',
-      chainId: '001',
+      chainId: '111',
       network: 'mainnet',
     );
     String? problem(String message) => ed25519LoginChallengeProblem(
@@ -213,14 +231,14 @@ void main() {
           now: DateTime.utc(2027, 1, 1, 18, 1),
         );
 
-    test('accepts the mainnet challenge for chain 001', () {
-      expect(problem(challenge('Sign in to WRFCoin Mainnet.', '001', 'mainnet')), isNull);
+    test('accepts the mainnet challenge for chain 111', () {
+      expect(problem(challenge('Sign in to WRFCoin Mainnet.', '111', 'mainnet')), isNull);
     });
 
     test('refuses the testnet line, chain "1" and the testnet network on mainnet', () {
-      expect(problem(challenge('Sign in to WRFCoin Testnet.', '001', 'mainnet')), isNotNull);
+      expect(problem(challenge('Sign in to WRFCoin Testnet.', '111', 'mainnet')), isNotNull);
       expect(problem(challenge('Sign in to WRFCoin Mainnet.', '1', 'mainnet')), isNotNull);
-      expect(problem(challenge('Sign in to WRFCoin Mainnet.', '001', 'testnet')), isNotNull);
+      expect(problem(challenge('Sign in to WRFCoin Mainnet.', '111', 'testnet')), isNotNull);
     });
 
     test('testnet purpose line unchanged', () {

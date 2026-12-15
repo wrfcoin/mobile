@@ -5,7 +5,7 @@ enum WrfNetwork { testnet, mainnet }
 
 /// Everything that differs between the networks: where the app reads and
 /// relays (the API base) and what every signature binds (chain id and network
-/// id). Chain ids are opaque strings: mainnet is "001", never 1.
+/// id). Chain ids are opaque strings: the mainnet default is "111".
 class NetworkProfile {
   const NetworkProfile({
     required this.network,
@@ -36,6 +36,9 @@ String? networkProfileProblem(NetworkProfile profile) {
   final chain = profile.chainId.trim();
   if (chain.isEmpty) return '${profile.label} has no chain id';
   if (chain != profile.chainId) return '${profile.label} chain id has spaces';
+  if (profile.isMainnet && chain.startsWith('0')) {
+    return 'Mainnet chain ids cannot start with zero';
+  }
   final isTestChain = kTestnetChainIds.contains(chain);
   if (profile.isMainnet && isTestChain) {
     return 'chain $chain is a testnet chain, not mainnet';
@@ -51,7 +54,7 @@ String? networkProfileProblem(NetworkProfile profile) {
 /// | Define | Testnet | Mainnet |
 /// |---|---|---|
 /// | API base | `API_BASE_URL` | `MAINNET_API_BASE_URL` (unset: no mainnet in this build) |
-/// | Chain id | `WRFCOIN_CHAIN_ID` (888) | `MAINNET_CHAIN_ID` (default `001`) |
+/// | Chain id | `WRFCOIN_CHAIN_ID` (888) | `MAINNET_CHAIN_ID` (default `111`) |
 /// | Default | `DEFAULT_NETWORK=testnet` | `DEFAULT_NETWORK=mainnet` (the 01-01 flip) |
 class NetworkCatalog {
   const NetworkCatalog({
@@ -115,9 +118,11 @@ class AppNetwork {
   static const String _mainnetApi = String.fromEnvironment(
     'MAINNET_API_BASE_URL',
   );
-  static const String _mainnetChainId = String.fromEnvironment(
+
+  /// The mainnet chain id configured for this build, even without an endpoint.
+  static const String mainnetChainId = String.fromEnvironment(
     'MAINNET_CHAIN_ID',
-    defaultValue: '001',
+    defaultValue: '111',
   );
   static const String _defaultNetwork = String.fromEnvironment(
     'DEFAULT_NETWORK',
@@ -135,7 +140,7 @@ class AppNetwork {
         ? null
         : NetworkProfile(
             network: WrfNetwork.mainnet,
-            chainId: _mainnetChainId,
+            chainId: mainnetChainId,
             apiBaseUrl: _mainnetApi,
           ),
     defaultNetwork: _defaultNetwork == 'mainnet'

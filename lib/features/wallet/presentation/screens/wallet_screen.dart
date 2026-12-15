@@ -46,9 +46,13 @@ class WalletScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [Text('Wallet'), SizedBox(width: 10), NetworkBadge()],
+        // Keep the badge beside the title when the optional actions narrow the toolbar.
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [Text('Wallet'), SizedBox(width: 10), NetworkBadge()],
+          ),
         ),
         actions: [
           if (flags.enableAnalyticsDashboard)

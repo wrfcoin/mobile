@@ -97,6 +97,7 @@ class NetworkSettingsCard extends ConsumerWidget {
                     ? NetworkBadge(profile: p)
                     : null,
                 selected: p.network == active.network,
+                selectedColor: Theme.of(context).colorScheme.onSurface,
                 onTap: p.network == active.network
                     ? null
                     : () => _confirm(context, ref, p),

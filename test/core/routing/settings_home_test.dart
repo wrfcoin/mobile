@@ -110,9 +110,9 @@ void main() {
       expect(rect.right, lessThanOrEqualTo(size.width));
       if (rect.left < leftmost) leftmost = rect.left;
     }
-    final title = tester.widget<AppBar>(appBar).title! as Text;
+    final title = tester.widget<AppBar>(appBar).title!;
     final titleBox = tester.getRect(
-      find.descendant(of: appBar, matching: find.text(title.data!)),
+      find.descendant(of: appBar, matching: find.byWidget(title)),
     );
     expect(titleBox.right, lessThanOrEqualTo(leftmost));
   }
