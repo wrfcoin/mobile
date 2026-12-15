@@ -1,5 +1,3 @@
-import 'package:shared_preferences/shared_preferences.dart';
-
 /// The two WRFCoin networks this app can talk to (mainnet launch 2027-01-01).
 enum WrfNetwork { testnet, mainnet }
 
@@ -12,6 +10,15 @@ class NetworkProfile {
     required this.chainId,
     required this.apiBaseUrl,
   });
+
+  const NetworkProfile._buildTestnet({
+    required this.chainId,
+    required this.apiBaseUrl,
+  }) : network = WrfNetwork.testnet,
+       assert(
+         chainId != '',
+         'WRFCOIN_CHAIN_ID is required for release and profile builds',
+       );
 
   final WrfNetwork network;
   final String chainId;
@@ -103,9 +110,6 @@ class NetworkCatalog {
 class AppNetwork {
   AppNetwork._();
 
-  /// SharedPreferences key holding "testnet" or "mainnet".
-  static const String prefsKey = 'wrfcoin.network.v1';
-
   static const String _testnetChainId = String.fromEnvironment(
     'WRFCOIN_CHAIN_ID',
     defaultValue:
@@ -131,8 +135,7 @@ class AppNetwork {
 
   /// This build's networks.
   static const NetworkCatalog buildCatalog = NetworkCatalog(
-    testnet: NetworkProfile(
-      network: WrfNetwork.testnet,
+    testnet: NetworkProfile._buildTestnet(
       chainId: _testnetChainId,
       apiBaseUrl: _testnetApi,
     ),
@@ -151,30 +154,15 @@ class AppNetwork {
   static NetworkCatalog _catalog = buildCatalog;
   static NetworkProfile _active = buildCatalog.resolve(null);
 
-  /// The active network. Before [load] runs it is the build default.
+  /// The active network. Before [activate] runs it is the build default.
   static NetworkProfile get active => _active;
 
   static NetworkCatalog get catalog => _catalog;
 
-  /// Reads the saved choice. Call before any client or signer is built.
-  static Future<NetworkProfile> load({SharedPreferences? prefs}) async {
-    final p = prefs ?? await SharedPreferences.getInstance();
-    _active = _catalog.resolve(p.getString(prefsKey));
+  /// Select the saved network before building clients in each isolate.
+  static NetworkProfile activate(String? saved) {
+    _active = _catalog.resolve(saved);
     return _active;
-  }
-
-  /// Saves [network] for the next start. The caller then closes the app; the
-  /// running process keeps its current network until it exits.
-  static Future<void> saveChoice(
-    WrfNetwork network, {
-    SharedPreferences? prefs,
-  }) async {
-    final profile = _catalog.profile(network);
-    if (profile == null || !_catalog.selectable.contains(profile)) {
-      throw StateError('${network.name} is not available in this build');
-    }
-    final p = prefs ?? await SharedPreferences.getInstance();
-    await p.setString(prefsKey, network.name);
   }
 
   /// A SharedPreferences key for state that only means something on one

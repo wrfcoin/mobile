@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/network/app_network.dart';
+import '../../../../core/network/network_preferences.dart';
 import '../../../collector/presentation/providers/collector_provider.dart';
 
 const Color _mainnetGreen = Color(0xFF10B981);
@@ -155,6 +156,6 @@ Future<void> switchNetworkAndClose(WidgetRef ref, WrfNetwork network) async {
   if (collector.isCollecting) {
     await ref.read(collectorProvider.notifier).stopCollecting();
   }
-  await AppNetwork.saveChoice(network);
+  await NetworkPreferences.saveChoice(network);
   await SystemNavigator.pop();
 }

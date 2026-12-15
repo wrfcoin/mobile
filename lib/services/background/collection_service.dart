@@ -14,7 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../core/network/app_network.dart';
+import '../../core/network/network_preferences.dart';
 import '../../core/preferences/app_preferences.dart';
 import '../../features/collector/data/datasources/battery_monitor.dart';
 import '../../features/collector/data/datasources/sensor_data_source.dart';
@@ -459,7 +459,7 @@ class _CollectionTaskHandler extends TaskHandler {
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
     // The task may run in its own isolate: read the user's network first.
-    await AppNetwork.load();
+    await NetworkPreferences.load();
     await _ticker.trigger(CollectionTickTrigger.start);
   }
 

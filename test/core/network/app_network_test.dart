@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wrfcoin_mobile/core/constants/api_constants.dart';
 import 'package:wrfcoin_mobile/core/network/app_network.dart';
+import 'package:wrfcoin_mobile/core/network/network_preferences.dart';
 import 'package:wrfcoin_mobile/services/crypto/ed25519_wallet_login.dart';
 import 'package:wrfcoin_mobile/services/crypto/signed_transfer.dart';
 import 'package:wrfcoin_mobile/services/crypto/transparent_transfer_authorization.dart';
@@ -117,13 +118,13 @@ void main() {
 
   group('the saved choice', () {
     test('load reads it; saveChoice writes it; an unavailable network is refused', () async {
-      SharedPreferences.setMockInitialValues({AppNetwork.prefsKey: 'mainnet'});
+      SharedPreferences.setMockInitialValues({NetworkPreferences.prefsKey: 'mainnet'});
       final prefs = await SharedPreferences.getInstance();
       AppNetwork.debugOverride(_both);
-      expect((await AppNetwork.load(prefs: prefs)).network, WrfNetwork.mainnet);
+      expect((await NetworkPreferences.load(prefs: prefs)).network, WrfNetwork.mainnet);
 
-      await AppNetwork.saveChoice(WrfNetwork.testnet, prefs: prefs);
-      expect(prefs.getString(AppNetwork.prefsKey), 'testnet');
+      await NetworkPreferences.saveChoice(WrfNetwork.testnet, prefs: prefs);
+      expect(prefs.getString(NetworkPreferences.prefsKey), 'testnet');
 
       AppNetwork.debugOverride(
         const NetworkCatalog(
@@ -133,7 +134,7 @@ void main() {
         ),
       );
       await expectLater(
-        AppNetwork.saveChoice(WrfNetwork.mainnet, prefs: prefs),
+        NetworkPreferences.saveChoice(WrfNetwork.mainnet, prefs: prefs),
         throwsStateError,
       );
     });

@@ -13,7 +13,6 @@ class TransferSigningDomain {
   /// "mainnet"). Release and profile builds must define `WRFCOIN_CHAIN_ID`.
   static TransferSigningDomain get configured {
     final p = AppNetwork.active;
-    assert(p.chainId != '', 'WRFCOIN_CHAIN_ID is required for release and profile builds');
     return TransferSigningDomain(chainId: p.chainId, networkId: p.networkId);
   }
 

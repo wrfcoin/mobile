@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart'
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
-import '../../core/network/app_network.dart';
+import '../../core/network/network_preferences.dart';
 import '../../core/preferences/app_preferences.dart';
 
 import '../../features/collector/data/datasources/battery_monitor.dart';
@@ -40,7 +40,7 @@ CollectorRepository _createRepository(AppDatabase db) {
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     // A background isolate starts fresh: read the user's network first.
-    await AppNetwork.load();
+    await NetworkPreferences.load();
     switch (task) {
       case sensorTaskName:
         await runIfCollectionAllowed(_collectSensorData);

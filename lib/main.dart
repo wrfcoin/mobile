@@ -9,6 +9,7 @@ import 'app.dart';
 import 'bootstrap/app_overrides.dart';
 import 'core/constants/api_constants.dart';
 import 'core/network/app_network.dart';
+import 'core/network/network_preferences.dart';
 import 'services/observability/crash_reporter.dart';
 import 'services/background/sensor_worker.dart';
 import 'services/crypto/wallet_vault.dart';
@@ -20,7 +21,7 @@ Future<void> main() async {
 
   // The network (testnet or mainnet) is chosen once per process, before any
   // client, cache or signer exists; a switch saves the choice and closes the app.
-  final network = await AppNetwork.load();
+  final network = await NetworkPreferences.load();
 
   // Fail before constructing a network client when a release lacks a usable
   // explicitly selected API endpoint (#264). DNS is checked at build preflight.
