@@ -5,8 +5,10 @@ import 'package:fpdart/fpdart.dart';
 import '../../../../core/errors/dio_error_mapper.dart';
 import '../../../../core/errors/failures.dart';
 import '../../domain/repositories/wallet_repository.dart';
+import '../../../../services/crypto/pq_hybrid.dart';
 import '../../../../services/crypto/signed_transfer.dart';
 import '../datasources/wallet_remote_datasource.dart';
+import '../models/tagged_key_status.dart';
 import '../models/transfer_fee.dart';
 import '../models/wallet_model.dart';
 import '../models/transaction_page.dart';
@@ -81,6 +83,87 @@ class WalletRepositoryImpl implements WalletRepository {
     } on DioException catch (e) {
       // A send using the still-current account nonce conflicts while the
       // previous transfer awaits inclusion. Leave the next attempt to the user.
+      if (e.response?.statusCode == 409) {
+        return const Left(
+          ServerFailure(pendingTransferMessage, statusCode: 409),
+        );
+      }
+      return Left(DioErrorMapper.map(e));
+    } on ArgumentError catch (e) {
+      return Left(ValidationFailure(e.message.toString()));
+    } on StateError catch (e) {
+      return Left(ServerFailure(e.message));
+    } catch (e) {
+      return Left(ServerFailure(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, TaggedKeyStatus>> getTaggedKeyStatus(
+    String address,
+  ) async {
+    try {
+      final status = await _dataSource.getTaggedKeyStatus(address);
+      return Right(status);
+    } on ArgumentError catch (e) {
+      return Left(ValidationFailure(e.message.toString()));
+    } on FormatException catch (e) {
+      return Left(ServerFailure(e.message));
+    } on StateError catch (e) {
+      return Left(ServerFailure(e.message));
+    } on DioException catch (e) {
+      return Left(DioErrorMapper.map(e));
+    } catch (e) {
+      return Left(ServerFailure(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, Map<String, dynamic>>> submitTaggedKeyUpgrade({
+    required String address,
+    required HybridPqAccount account,
+    required bool stationOwnerAcknowledged,
+    required bool allowlistAcknowledged,
+    required bool nodeBondAcknowledged,
+  }) async {
+    try {
+      final result = await _dataSource.submitTaggedKeyUpgrade(
+        address: address,
+        account: account,
+        stationOwnerAcknowledged: stationOwnerAcknowledged,
+        allowlistAcknowledged: allowlistAcknowledged,
+        nodeBondAcknowledged: nodeBondAcknowledged,
+      );
+      return Right(result);
+    } on DioException catch (e) {
+      return Left(DioErrorMapper.map(e));
+    } on ArgumentError catch (e) {
+      return Left(ValidationFailure(e.message.toString()));
+    } on StateError catch (e) {
+      return Left(ServerFailure(e.message));
+    } catch (e) {
+      return Left(ServerFailure(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, Map<String, dynamic>>> sendHybridPqTransaction({
+    required String from,
+    required String to,
+    required String amountBaseUnits,
+    required HybridPqAccount account,
+    Future<void> Function(String nonce)? onBeforeSubmit,
+  }) async {
+    try {
+      final result = await _dataSource.sendHybridPqTransaction(
+        from: from,
+        to: to,
+        amountBaseUnits: amountBaseUnits,
+        account: account,
+        onBeforeSubmit: onBeforeSubmit,
+      );
+      return Right(result);
+    } on DioException catch (e) {
       if (e.response?.statusCode == 409) {
         return const Left(
           ServerFailure(pendingTransferMessage, statusCode: 409),

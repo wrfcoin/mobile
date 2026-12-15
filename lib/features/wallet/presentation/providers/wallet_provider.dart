@@ -7,6 +7,7 @@ import '../../../../core/errors/failures.dart';
 import '../../data/models/wallet_model.dart';
 import '../../data/repositories/wallet_repository_impl.dart';
 import '../../../../services/crypto/key_manager.dart';
+import '../../../../services/crypto/pq_hybrid.dart';
 import '../../../../services/crypto/signed_transfer.dart';
 import '../../../../services/api/api_client.dart';
 
@@ -92,6 +93,46 @@ class WalletNotifier extends AsyncNotifier<WalletModel?> {
 
     // Preserve the submission response. Refresh reads must not hide its
     // identifier or turn an accepted submission into an apparent failure.
+    return result.fold((failure) => throw failure, (receipt) => receipt);
+  }
+
+  /// Signs and submits a hybrid PQ (`tagged_key_auth`) transparent transfer of
+  /// [amountBaseUnits] with [account] for an upgraded or `addr_v2` wallet.
+  Future<Map<String, dynamic>> sendHybridPqTransaction({
+    required String from,
+    required String to,
+    required String amountBaseUnits,
+    required HybridPqAccount account,
+    Future<void> Function(String nonce)? onBeforeSubmit,
+  }) async {
+    final repo = ref.read(walletRepositoryProvider);
+    final result = await repo.sendHybridPqTransaction(
+      from: from,
+      to: to,
+      amountBaseUnits: amountBaseUnits,
+      account: account,
+      onBeforeSubmit: onBeforeSubmit,
+    );
+    return result.fold((failure) => throw failure, (receipt) => receipt);
+  }
+
+  /// Submits a dual-authorized `TaggedKeyUpgrade` upgrading [address] to
+  /// [account]'s hybrid PQ key.
+  Future<Map<String, dynamic>> submitTaggedKeyUpgrade({
+    required String address,
+    required HybridPqAccount account,
+    required bool stationOwnerAcknowledged,
+    required bool allowlistAcknowledged,
+    required bool nodeBondAcknowledged,
+  }) async {
+    final repo = ref.read(walletRepositoryProvider);
+    final result = await repo.submitTaggedKeyUpgrade(
+      address: address,
+      account: account,
+      stationOwnerAcknowledged: stationOwnerAcknowledged,
+      allowlistAcknowledged: allowlistAcknowledged,
+      nodeBondAcknowledged: nodeBondAcknowledged,
+    );
     return result.fold((failure) => throw failure, (receipt) => receipt);
   }
 
