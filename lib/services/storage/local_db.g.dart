@@ -110,6 +110,17 @@ class $SensorReadingsTable extends SensorReadings
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _networkMeta = const VerificationMeta(
+    'network',
+  );
+  @override
+  late final GeneratedColumn<String> network = GeneratedColumn<String>(
+    'network',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -121,6 +132,7 @@ class $SensorReadingsTable extends SensorReadings
     source,
     locationSource,
     locationAt,
+    network,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -199,6 +211,12 @@ class $SensorReadingsTable extends SensorReadings
         locationAt.isAcceptableOrUnknown(data['location_at']!, _locationAtMeta),
       );
     }
+    if (data.containsKey('network')) {
+      context.handle(
+        _networkMeta,
+        network.isAcceptableOrUnknown(data['network']!, _networkMeta),
+      );
+    }
     return context;
   }
 
@@ -244,6 +262,10 @@ class $SensorReadingsTable extends SensorReadings
         DriftSqlType.dateTime,
         data['${effectivePrefix}location_at'],
       ),
+      network: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}network'],
+      ),
     );
   }
 
@@ -267,6 +289,11 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
   /// 'fresh' or 'reused', and when that location was obtained.
   final String? locationSource;
   final DateTime? locationAt;
+
+  /// The network selected when it was taken (`NetworkProfile.networkId`), the
+  /// only one it is uploaded to. Null: taken before this was recorded, when
+  /// there was only testnet.
+  final String? network;
   const SensorReading({
     required this.id,
     required this.latitude,
@@ -277,6 +304,7 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
     this.source,
     this.locationSource,
     this.locationAt,
+    this.network,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -295,6 +323,9 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
     }
     if (!nullToAbsent || locationAt != null) {
       map['location_at'] = Variable<DateTime>(locationAt);
+    }
+    if (!nullToAbsent || network != null) {
+      map['network'] = Variable<String>(network);
     }
     return map;
   }
@@ -316,6 +347,9 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
       locationAt: locationAt == null && nullToAbsent
           ? const Value.absent()
           : Value(locationAt),
+      network: network == null && nullToAbsent
+          ? const Value.absent()
+          : Value(network),
     );
   }
 
@@ -334,6 +368,7 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
       source: serializer.fromJson<String?>(json['source']),
       locationSource: serializer.fromJson<String?>(json['locationSource']),
       locationAt: serializer.fromJson<DateTime?>(json['locationAt']),
+      network: serializer.fromJson<String?>(json['network']),
     );
   }
   @override
@@ -349,6 +384,7 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
       'source': serializer.toJson<String?>(source),
       'locationSource': serializer.toJson<String?>(locationSource),
       'locationAt': serializer.toJson<DateTime?>(locationAt),
+      'network': serializer.toJson<String?>(network),
     };
   }
 
@@ -362,6 +398,7 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
     Value<String?> source = const Value.absent(),
     Value<String?> locationSource = const Value.absent(),
     Value<DateTime?> locationAt = const Value.absent(),
+    Value<String?> network = const Value.absent(),
   }) => SensorReading(
     id: id ?? this.id,
     latitude: latitude ?? this.latitude,
@@ -374,6 +411,7 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
         ? locationSource.value
         : this.locationSource,
     locationAt: locationAt.present ? locationAt.value : this.locationAt,
+    network: network.present ? network.value : this.network,
   );
   SensorReading copyWithCompanion(SensorReadingsCompanion data) {
     return SensorReading(
@@ -392,6 +430,7 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
       locationAt: data.locationAt.present
           ? data.locationAt.value
           : this.locationAt,
+      network: data.network.present ? data.network.value : this.network,
     );
   }
 
@@ -406,7 +445,8 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
           ..write('synced: $synced, ')
           ..write('source: $source, ')
           ..write('locationSource: $locationSource, ')
-          ..write('locationAt: $locationAt')
+          ..write('locationAt: $locationAt, ')
+          ..write('network: $network')
           ..write(')'))
         .toString();
   }
@@ -422,6 +462,7 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
     source,
     locationSource,
     locationAt,
+    network,
   );
   @override
   bool operator ==(Object other) =>
@@ -435,7 +476,8 @@ class SensorReading extends DataClass implements Insertable<SensorReading> {
           other.synced == this.synced &&
           other.source == this.source &&
           other.locationSource == this.locationSource &&
-          other.locationAt == this.locationAt);
+          other.locationAt == this.locationAt &&
+          other.network == this.network);
 }
 
 class SensorReadingsCompanion extends UpdateCompanion<SensorReading> {
@@ -448,6 +490,7 @@ class SensorReadingsCompanion extends UpdateCompanion<SensorReading> {
   final Value<String?> source;
   final Value<String?> locationSource;
   final Value<DateTime?> locationAt;
+  final Value<String?> network;
   const SensorReadingsCompanion({
     this.id = const Value.absent(),
     this.latitude = const Value.absent(),
@@ -458,6 +501,7 @@ class SensorReadingsCompanion extends UpdateCompanion<SensorReading> {
     this.source = const Value.absent(),
     this.locationSource = const Value.absent(),
     this.locationAt = const Value.absent(),
+    this.network = const Value.absent(),
   });
   SensorReadingsCompanion.insert({
     this.id = const Value.absent(),
@@ -469,6 +513,7 @@ class SensorReadingsCompanion extends UpdateCompanion<SensorReading> {
     this.source = const Value.absent(),
     this.locationSource = const Value.absent(),
     this.locationAt = const Value.absent(),
+    this.network = const Value.absent(),
   }) : latitude = Value(latitude),
        longitude = Value(longitude),
        pressureHpa = Value(pressureHpa),
@@ -483,6 +528,7 @@ class SensorReadingsCompanion extends UpdateCompanion<SensorReading> {
     Expression<String>? source,
     Expression<String>? locationSource,
     Expression<DateTime>? locationAt,
+    Expression<String>? network,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -494,6 +540,7 @@ class SensorReadingsCompanion extends UpdateCompanion<SensorReading> {
       if (source != null) 'source': source,
       if (locationSource != null) 'location_source': locationSource,
       if (locationAt != null) 'location_at': locationAt,
+      if (network != null) 'network': network,
     });
   }
 
@@ -507,6 +554,7 @@ class SensorReadingsCompanion extends UpdateCompanion<SensorReading> {
     Value<String?>? source,
     Value<String?>? locationSource,
     Value<DateTime?>? locationAt,
+    Value<String?>? network,
   }) {
     return SensorReadingsCompanion(
       id: id ?? this.id,
@@ -518,6 +566,7 @@ class SensorReadingsCompanion extends UpdateCompanion<SensorReading> {
       source: source ?? this.source,
       locationSource: locationSource ?? this.locationSource,
       locationAt: locationAt ?? this.locationAt,
+      network: network ?? this.network,
     );
   }
 
@@ -551,6 +600,9 @@ class SensorReadingsCompanion extends UpdateCompanion<SensorReading> {
     if (locationAt.present) {
       map['location_at'] = Variable<DateTime>(locationAt.value);
     }
+    if (network.present) {
+      map['network'] = Variable<String>(network.value);
+    }
     return map;
   }
 
@@ -565,7 +617,8 @@ class SensorReadingsCompanion extends UpdateCompanion<SensorReading> {
           ..write('synced: $synced, ')
           ..write('source: $source, ')
           ..write('locationSource: $locationSource, ')
-          ..write('locationAt: $locationAt')
+          ..write('locationAt: $locationAt, ')
+          ..write('network: $network')
           ..write(')'))
         .toString();
   }
@@ -2259,6 +2312,7 @@ typedef $$SensorReadingsTableCreateCompanionBuilder =
       Value<String?> source,
       Value<String?> locationSource,
       Value<DateTime?> locationAt,
+      Value<String?> network,
     });
 typedef $$SensorReadingsTableUpdateCompanionBuilder =
     SensorReadingsCompanion Function({
@@ -2271,6 +2325,7 @@ typedef $$SensorReadingsTableUpdateCompanionBuilder =
       Value<String?> source,
       Value<String?> locationSource,
       Value<DateTime?> locationAt,
+      Value<String?> network,
     });
 
 class $$SensorReadingsTableFilterComposer
@@ -2324,6 +2379,11 @@ class $$SensorReadingsTableFilterComposer
 
   ColumnFilters<DateTime> get locationAt => $composableBuilder(
     column: $table.locationAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get network => $composableBuilder(
+    column: $table.network,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2381,6 +2441,11 @@ class $$SensorReadingsTableOrderingComposer
     column: $table.locationAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get network => $composableBuilder(
+    column: $table.network,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SensorReadingsTableAnnotationComposer
@@ -2424,6 +2489,9 @@ class $$SensorReadingsTableAnnotationComposer
     column: $table.locationAt,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get network =>
+      $composableBuilder(column: $table.network, builder: (column) => column);
 }
 
 class $$SensorReadingsTableTableManager
@@ -2468,6 +2536,7 @@ class $$SensorReadingsTableTableManager
                 Value<String?> source = const Value.absent(),
                 Value<String?> locationSource = const Value.absent(),
                 Value<DateTime?> locationAt = const Value.absent(),
+                Value<String?> network = const Value.absent(),
               }) => SensorReadingsCompanion(
                 id: id,
                 latitude: latitude,
@@ -2478,6 +2547,7 @@ class $$SensorReadingsTableTableManager
                 source: source,
                 locationSource: locationSource,
                 locationAt: locationAt,
+                network: network,
               ),
           createCompanionCallback:
               ({
@@ -2490,6 +2560,7 @@ class $$SensorReadingsTableTableManager
                 Value<String?> source = const Value.absent(),
                 Value<String?> locationSource = const Value.absent(),
                 Value<DateTime?> locationAt = const Value.absent(),
+                Value<String?> network = const Value.absent(),
               }) => SensorReadingsCompanion.insert(
                 id: id,
                 latitude: latitude,
@@ -2500,6 +2571,7 @@ class $$SensorReadingsTableTableManager
                 source: source,
                 locationSource: locationSource,
                 locationAt: locationAt,
+                network: network,
               ),
           withReferenceMapper: (p0) => p0
               .map(

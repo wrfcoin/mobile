@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/collector/data/datasources/battery_monitor.dart';
 import 'package:wrfcoin_mobile/features/collector/data/datasources/sensor_data_source.dart';
 import 'package:wrfcoin_mobile/features/collector/data/repositories/collector_repository_impl.dart';
@@ -18,6 +19,7 @@ import 'package:wrfcoin_mobile/services/location/location_service.dart';
 import 'package:wrfcoin_mobile/services/storage/local_db.dart';
 
 import '../../test_helpers/fake_station_backend.dart';
+import '../../test_helpers/signing_networks.dart';
 
 const awaiting = MobileStationStatus.awaitingActivationMessage;
 
@@ -317,6 +319,25 @@ void main() {
       expect(backend.count('/oracle/submit-data/prepare'), 0);
     },
   );
+  test('a testnet reading is not uploaded to mainnet', () async {
+    addTearDown(AppNetwork.debugReset);
+    AppNetwork.debugOverride(signingNetworks, saved: 'testnet');
+    await seed();
+    AppNetwork.activate('mainnet');
+    // Even with this phone registered and active on mainnet too.
+    final prefs = await SharedPreferences.getInstance();
+    const marker = StationRegistrationService.registeredStationKey;
+    await prefs.setString(
+      AppNetwork.mainnetKey(marker),
+      prefs.getString(marker)!,
+    );
+    final mainnet = await worker().syncPendingReadings();
+    expect(mainnet.acceptedCount, 0);
+    expect(backend.count('/oracle/submit-data/prepare'), 0);
+
+    AppNetwork.activate('testnet');
+    expect((await worker().syncPendingReadings()).acceptedCount, 1);
+  });
   test('verified active station uploads normally', () async {
     await seed();
     final result = await worker().syncPendingReadings();

@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../core/network/app_network.dart';
 import '../../features/collector/data/repositories/collector_repository_impl.dart';
 
 part 'local_db.g.dart';
@@ -30,6 +31,11 @@ class SensorReadings extends Table {
   /// 'fresh' or 'reused', and when that location was obtained.
   TextColumn get locationSource => text().nullable()();
   DateTimeColumn get locationAt => dateTime().nullable()();
+
+  /// The network selected when it was taken (`NetworkProfile.networkId`), the
+  /// only one it is uploaded to. Null: taken before this was recorded, when
+  /// there was only testnet.
+  TextColumn get network => text().nullable()();
 }
 
 /// One row per collection or upload run, empty or not, so a run that saved
@@ -76,7 +82,7 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -114,6 +120,9 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
         await m.addColumn(sensorReadings, sensorReadings.locationSource);
         await m.addColumn(sensorReadings, sensorReadings.locationAt);
         await m.createTable(collectionRuns);
+      }
+      if (from < 6) {
+        await m.addColumn(sensorReadings, sensorReadings.network);
       }
     },
   );
@@ -176,9 +185,22 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
     return query.get();
   }
 
+  /// Tags the reading with the active network unless it already names one.
   @override
   Future<int> insertReading(SensorReadingsCompanion reading) =>
-      into(sensorReadings).insert(reading);
+      into(sensorReadings).insert(
+        reading.network.present
+            ? reading
+            : reading.copyWith(network: Value(AppNetwork.active.networkId)),
+      );
+
+  /// Waiting for upload to the active network.
+  Expression<bool> _queued($SensorReadingsTable row) {
+    final active = AppNetwork.active;
+    final here = row.network.equals(active.networkId);
+    return row.synced.equals(false) &
+        (active.isMainnet ? here : here | row.network.isNull());
+  }
 
   @override
   Future<SensorReading?> getLatestReading() {
@@ -224,7 +246,7 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
   /// accepted one (`weather/validation.rs:649-690`), so order matters.
   Future<List<SensorReading>> getUnsyncedReadings({int limit = 50}) =>
       (select(sensorReadings)
-            ..where((r) => r.synced.equals(false))
+            ..where(_queued)
             ..orderBy([
               (r) =>
                   OrderingTerm(expression: r.timestamp, mode: OrderingMode.asc),
@@ -235,7 +257,7 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
 
   Future<SensorReading?> getLatestUnsyncedReading() =>
       (select(sensorReadings)
-            ..where((r) => r.synced.equals(false))
+            ..where(_queued)
             ..orderBy([
               (r) => OrderingTerm(
                 expression: r.timestamp,
@@ -258,11 +280,11 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
   Future<int> dropStaleReadingsWithNotice(DateTime cutoff) =>
       _dropReadingsWithNotice(() => deleteUnsyncedReadingsBefore(cutoff));
 
-  /// All queued samples precede the activation confirmation, even when a
+  /// All samples queued for the active network precede the activation confirmation, even when a
   /// device clock has put their timestamps in the future.
   Future<int> dropUnactivatedReadingsWithNotice() => _dropReadingsWithNotice(
     () =>
-        (delete(sensorReadings)..where((row) => row.synced.equals(false))).go(),
+        (delete(sensorReadings)..where(_queued)).go(),
   );
 
   Future<int> _dropReadingsWithNotice(
@@ -343,7 +365,7 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
   Future<int> getPendingSyncCount() async {
     final count = sensorReadings.id.count();
     final query = selectOnly(sensorReadings)
-      ..where(sensorReadings.synced.equals(false))
+      ..where(_queued(sensorReadings))
       ..addColumns([count]);
     final result = await query.getSingle();
     return result.read(count) ?? 0;
