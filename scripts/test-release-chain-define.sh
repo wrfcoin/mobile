@@ -25,4 +25,22 @@ for mode in release profile; do
 done
 dart compile kernel -Ddart.vm.product=false -Ddart.vm.profile=false "$task_dir/probe.dart" -o "$task_dir/probe.dill" > "$task_dir/build.log" 2>&1
 [[ $(dart "$task_dir/probe.dill") == 888 ]]
+# A build that starts new installs on mainnet must know where mainnet is.
+for mode in release profile; do
+  mode_args=(-Ddart.vm.product=true -Ddart.vm.profile=false -DWRFCOIN_CHAIN_ID=888)
+  if [[ $mode == profile ]]; then
+    mode_args=(-Ddart.vm.product=false -Ddart.vm.profile=true -DWRFCOIN_CHAIN_ID=888)
+  fi
+  for url in unset blank; do
+    args=("${mode_args[@]}" -DDEFAULT_NETWORK=mainnet)
+    if [[ $url == blank ]]; then args+=(-DMAINNET_API_BASE_URL=); fi
+    if dart compile kernel "${args[@]}" "$task_dir/probe.dart" -o "$task_dir/probe.dill" > "$task_dir/build.log" 2>&1; then
+      echo "FAIL: $mode compiled with DEFAULT_NETWORK=mainnet and $url MAINNET_API_BASE_URL"; exit 1
+    fi
+    grep -q 'DEFAULT_NETWORK=mainnet needs MAINNET_API_BASE_URL' "$task_dir/build.log"
+  done
+  dart compile kernel "${mode_args[@]}" -DDEFAULT_NETWORK=mainnet -DMAINNET_API_BASE_URL=https://mainnet.example.invalid/api "$task_dir/probe.dart" -o "$task_dir/probe.dill" > "$task_dir/build.log" 2>&1
+  [[ $(dart "$task_dir/probe.dill") == 111 ]]
+done
+echo 'PASS: DEFAULT_NETWORK=mainnet without MAINNET_API_BASE_URL rejected in release and profile'
 echo 'PASS: release/profile unset/blank rejected; explicit 777/888 preserved in both modes; debug default 888'
