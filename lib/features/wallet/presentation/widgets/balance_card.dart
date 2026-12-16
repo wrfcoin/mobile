@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/network/app_network.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../services/crypto/key_manager.dart';
 import '../../data/models/wallet_model.dart';
@@ -32,6 +33,8 @@ class BalanceCard extends StatelessWidget {
       earnedBalanceTotal,
       balanceAvailability,
     );
+
+    final note = _note();
 
     return Container(
       width: double.infinity,
@@ -152,13 +155,27 @@ class BalanceCard extends StatelessWidget {
               style: const TextStyle(color: Colors.white60, fontSize: 12),
             ),
           ],
-          const SizedBox(height: 12),
-          const Text(
-            'Test coins have no value.',
-            style: TextStyle(color: Colors.white70, fontSize: 12),
-          ),
+          if (note != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              note,
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  /// The line under the balance. On mainnet only a reported zero gets one: a
+  /// balance that could not be read is not called zero.
+  String? _note() {
+    if (!AppNetwork.active.isMainnet) return 'Test coins have no value.';
+    final reportedZero =
+        balanceAvailability == BalanceAvailability.reported &&
+        BigInt.tryParse(balance ?? '') == BigInt.zero;
+    return reportedZero
+        ? 'Your mainnet balance starts at zero. Test coins stay on Testnet.'
+        : null;
   }
 }

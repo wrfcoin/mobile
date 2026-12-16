@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wrfcoin_mobile/core/auth/auth_handoff.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/explorer/data/explorer_models.dart';
 import 'package:wrfcoin_mobile/features/explorer/data/explorer_remote_datasource.dart';
 import 'package:wrfcoin_mobile/services/api/api_client.dart';
@@ -14,6 +15,7 @@ import 'package:wrfcoin_mobile/services/crypto/key_manager.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../test_helpers/fakes.dart';
+import '../../test_helpers/signing_networks.dart';
 import 'package:wrfcoin_mobile/features/explorer/presentation/providers/chain_explorer_provider.dart';
 import 'package:wrfcoin_mobile/features/explorer/presentation/screens/chain_screen.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/models/wallet_model.dart';
@@ -151,6 +153,15 @@ void main() {
     expect(_text(tester, 'chain-tip-age'), '30 s');
     expect(_text(tester, 'chain-peers'), '4');
     expect(_text(tester, 'chain-faucet'), 'Funded');
+  });
+
+  testWidgets('mainnet has no faucet, so the faucet row is not shown', (tester) async {
+    AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+    addTearDown(AppNetwork.debugReset);
+    await _pump(tester, _Backend(summary: _ok(), blocks: _blocks()));
+    expect(_text(tester, 'chain-peers'), '4');
+    expect(find.byKey(const Key('chain-faucet')), findsNothing);
+    expect(find.text('Faucet'), findsNothing);
   });
 
   testWidgets('stalled: the pill says Stalled and the tip age is shown', (tester) async {

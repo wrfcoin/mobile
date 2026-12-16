@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/network/app_network.dart';
 import '../../../../core/preferences/app_preferences.dart';
 import '../../../../services/location/location_service.dart';
 import '../../../collector/data/datasources/sensor_data_source.dart';
@@ -161,6 +162,27 @@ class _EarnSlide extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (AppNetwork.active.isMainnet) {
+      return noBarometer
+          ? const _SlidePanel(
+              key: Key('welcome-no-barometer'),
+              icon: Icons.cloud_outlined,
+              title: 'Follow the forecast, or connect a weather station',
+              body:
+                  "This phone has no barometer, so it can't take readings by "
+                  'itself. You can still follow forecasts here, and connect a '
+                  'home weather station on wrfcoin.com. Your mainnet balance '
+                  'starts at zero. Test coins stay on Testnet.',
+            )
+          : const _SlidePanel(
+              icon: Icons.sensors_outlined,
+              title: 'Share your local weather data',
+              body:
+                  'Your phone already has the sensors forecasters need: no '
+                  'mining rig, no data centre, just your phone. Your mainnet '
+                  'balance starts at zero. Test coins stay on Testnet.',
+            );
+    }
     if (noBarometer) {
       return const _SlidePanel(
         key: Key('welcome-no-barometer'),

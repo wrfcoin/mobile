@@ -8,6 +8,7 @@ import '../../../../core/feature_flags/build_flags.dart';
 import '../../../../core/feature_flags/feature_flags.dart';
 import '../../../../core/formatting/app_formatters.dart';
 import '../../../../core/layout/responsive_layout.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/preferences/app_preferences.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/wrf_units.dart';
@@ -244,15 +245,18 @@ class WalletScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () => context.push('/wallet/faucet'),
-                    icon: const Icon(Icons.water_drop_outlined),
-                    label: const Text('Get Testnet Tokens'),
+                // Test coins exist on testnet only.
+                if (!AppNetwork.active.isMainnet) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.push('/wallet/faucet'),
+                      icon: const Icon(Icons.water_drop_outlined),
+                      label: const Text('Get Testnet Tokens'),
+                    ),
                   ),
-                ),
+                ],
                 const SizedBox(height: 12),
                 const _PasskeyWalletEntry(),
                 // Dark-launched until a backend exists (mobile#268).

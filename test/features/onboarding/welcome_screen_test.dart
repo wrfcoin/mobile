@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:wrfcoin_mobile/core/feature_flags/feature_flags.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/core/preferences/app_preferences.dart';
 import 'package:wrfcoin_mobile/features/collector/data/datasources/sensor_data_source.dart';
 import 'package:wrfcoin_mobile/services/crypto/key_manager.dart';
@@ -13,6 +14,7 @@ import 'package:wrfcoin_mobile/features/onboarding/presentation/screens/welcome_
 import 'package:wrfcoin_mobile/services/location/location_service.dart';
 
 import '../../test_helpers/fakes.dart';
+import '../../test_helpers/signing_networks.dart';
 
 class _FakeLocationService extends LocationService {
   _FakeLocationService({required this.grant});
@@ -136,6 +138,36 @@ void main() {
           findsOneWidget,
         );
         expect(find.byKey(const Key('welcome-no-barometer')), findsNothing);
+      });
+    }
+  });
+
+  group('on mainnet', () {
+    setUp(() => AppNetwork.debugOverride(signingNetworks, saved: 'mainnet'));
+    tearDown(AppNetwork.debugReset);
+
+    for (final has in const [true, false]) {
+      testWidgets('the first slide does not call it a test network or promise '
+          'pay (barometer: $has)', (tester) async {
+        await tester.pumpWidget(
+          _wrap(child: const WelcomeScreen(), barometer: has),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Your mainnet balance starts at zero'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('est coins stay on Testnet'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('test network'), findsNothing);
+        expect(find.textContaining('test WRF'), findsNothing);
+        expect(find.textContaining('no money value'), findsNothing);
+        expect(
+          find.textContaining(RegExp('earn', caseSensitive: false)),
+          findsNothing,
+        );
       });
     }
   });

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wrfcoin_mobile/core/errors/failures.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/models/wallet_model.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/repositories/wallet_repository_impl.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/providers/passkey_wallet_provider.dart';
@@ -14,6 +15,7 @@ import 'package:wrfcoin_mobile/features/wallet/presentation/providers/wallet_pro
 import 'package:wrfcoin_mobile/features/wallet/presentation/screens/passkey_wallet_screen.dart';
 
 import '../../../../test_helpers/fakes.dart';
+import '../../../../test_helpers/signing_networks.dart';
 
 const _address = '0x59b3000000000000000000000000000000f057a1';
 
@@ -98,6 +100,29 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  group('getting coins', () {
+    tearDown(AppNetwork.debugReset);
+
+    for (final (network, offersCoins) in const [
+      ('testnet', true),
+      ('mainnet', false),
+    ]) {
+      testWidgets('$network: the page offers test tokens: $offersCoins', (
+        tester,
+      ) async {
+        AppNetwork.debugOverride(signingNetworks, saved: network);
+        SharedPreferences.setMockInitialValues({
+          PasskeyAddressNotifier.storageKey: _address,
+        });
+        await pump(tester);
+        final matcher = offersCoins ? findsOneWidget : findsNothing;
+        expect(find.textContaining('get test tokens'), matcher);
+        expect(find.text('Send or get tokens'), matcher);
+        expect(find.byKey(const Key('passkey-open-page')), findsOneWidget);
+      });
+    }
+  });
 
   group('opening the page', () {
     testWidgets('the button opens the browser tab', (tester) async {
