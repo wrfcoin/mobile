@@ -16,3 +16,25 @@ The profile helper also requires `WRFCOIN_CHAIN_ID` and passes it unchanged.
 For example, set `WRFCOIN_CHAIN_ID=<confirmed-chain-id>` before running
 `scripts/build_profile_apk.sh <https-api-url>`. Its stub-only control is
 `bash scripts/test_build_profile_apk_gate.sh`; no APK or network access is needed.
+
+## Fastlane network selection
+
+The app always includes Testnet. Set the repository variable
+`WRFCOIN_CHAIN_ID` to the test chain ID (`888` for public Testnet).
+The separate mainnet profile uses the app's `111` default.
+
+| Intended release | DEFAULT_NETWORK | MAINNET_API_BASE_URL | REQUIRE_MAINNET |
+|---|---|---|---|
+| Testnet only | testnet | unset | false |
+| Both, new users on Testnet | testnet | mainnet HTTPS API ending in /api | true |
+| Both, new users on Mainnet | mainnet | mainnet HTTPS API ending in /api | true |
+
+Set these repository variables before dispatch. For local Fastlane runs use the
+same environment names. The default remains testnet when unset. REQUIRE_MAINNET
+defaults to false. Set it to true for a dual-network build so a missing URL
+stops preflight even when Testnet is the default. The same validation and
+settings apply to IPA and app bundle builds. The choice saved by a user takes
+precedence over the build default.
+
+Run `ruby scripts/test-release-network.rb` for the offline argument checks.
+These stub the existing DNS and pin validation commands and do not build an app.
