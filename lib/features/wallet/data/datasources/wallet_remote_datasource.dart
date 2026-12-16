@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_constants.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../collector/data/models/station_owner_models.dart'
     show addressRawHex;
 import '../../../../services/api/api_client.dart';
@@ -22,6 +23,15 @@ final walletRemoteDataSourceProvider = Provider<WalletRemoteDataSource>((ref) {
 final RegExp _launchAddress = RegExp(r'^0x[0-9a-f]{40}$');
 
 class WalletRemoteDataSource {
+  // A client belongs to the network it was constructed for. Reject a stale
+  // client instead of signing for one network and relaying to another.
+  void _requireActiveDomain() {
+    if (networkProfileProblem(AppNetwork.active) != null ||
+        _signingDomain != TransferSigningDomain.configured) {
+      throw StateError('Network changed. Reopen the wallet and try again.');
+    }
+  }
+
   /// Reward records read per request: the most the public edge and the node
   /// allow.
   static const creditPageSize = 100;
@@ -266,7 +276,11 @@ class WalletRemoteDataSource {
     final response = await _dio.get(
       ApiConstants.walletTaggedKeyStatus(canonical),
     );
-    return TaggedKeyStatus.fromJson(_unwrapMap(response.data));
+    final status = TaggedKeyStatus.fromJson(_unwrapMap(response.data));
+    if (status.address.toLowerCase() != canonical) {
+      throw const FormatException('Signing status belongs to another wallet');
+    }
+    return status;
   }
 
   /// Submits a dual-authorized `TransactionType::TaggedKeyUpgrade` payload
@@ -313,15 +327,19 @@ class WalletRemoteDataSource {
       throw ArgumentError('address must be a 0x-prefixed chain address');
     }
     if (account.classicalAddress != canonical) {
-      throw StateError('Hybrid PQ account does not match the upgrading address');
+      throw StateError(
+        'Hybrid PQ account does not match the upgrading address',
+      );
     }
+    _requireActiveDomain();
     final status = await getTaggedKeyStatus(canonical);
+    _requireActiveDomain();
     if (!status.featureActiveAtNextHeight) {
       throw StateError(
         'Post-quantum account upgrades are not active on this network yet',
       );
     }
-    if (status.upgraded) {
+    if (status.upgraded || status.classicalDisabled) {
       throw StateError('Account is already upgraded to post-quantum signing');
     }
     final payload = await buildClassicalToHybridUpgradePayload(
@@ -331,6 +349,7 @@ class WalletRemoteDataSource {
       nonce: BigInt.from(status.nextNonce),
       account: account,
     );
+    _requireActiveDomain();
     final response = await _dio.post(
       ApiConstants.walletTaggedKeyUpgrade,
       data: payload,
@@ -355,9 +374,13 @@ class WalletRemoteDataSource {
       throw ArgumentError('from and to must be 0x-prefixed chain addresses');
     }
     if (account.classicalAddress != sender && account.addrV2 != sender) {
-      throw StateError('Hybrid PQ account does not control the sending address');
+      throw StateError(
+        'Hybrid PQ account does not control the sending address',
+      );
     }
+    _requireActiveDomain();
     final nonce = await getAccountNonce(sender);
+    _requireActiveDomain();
     final body = await buildHybridSignedTransfer(
       chainId: _signingDomain.chainId,
       networkId: _signingDomain.networkId,
@@ -367,7 +390,9 @@ class WalletRemoteDataSource {
       nonce: int.parse(nonce),
       account: account,
     );
+    _requireActiveDomain();
     await onBeforeSubmit?.call(nonce);
+    _requireActiveDomain();
     final response = await _dio.post(
       ApiConstants.walletSend,
       data: body,

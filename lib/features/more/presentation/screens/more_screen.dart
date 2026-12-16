@@ -55,6 +55,13 @@ class MoreScreen extends ConsumerWidget {
           const _Group('Community', [
             _Entry(Icons.how_to_vote, 'Govern', '/govern'),
           ]),
+          const _Group('Security', [
+            _Entry(
+              Icons.verified_user_outlined,
+              'Post-quantum signing',
+              '/wallet/post-quantum',
+            ),
+          ]),
           const Divider(),
           const _Entry(Icons.settings, 'Settings', SettingsGearButton.route),
         ],

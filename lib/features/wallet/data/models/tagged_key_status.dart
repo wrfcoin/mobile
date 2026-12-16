@@ -29,11 +29,12 @@ class TaggedKeyStatus {
 
   /// Active [HybridPqSuite] when [upgraded] is true, or `null` for classical accounts.
   HybridPqSuite? get activeSuite {
-    if (!upgraded) return null;
-    if (suiteTag == CryptoSuiteId.hybridEd25519MlDsa87) {
-      return HybridPqSuite.hybridEd25519MlDsa87;
-    }
-    return HybridPqSuite.hybridEd25519MlDsa65;
+    if (!upgraded && !classicalDisabled) return null;
+    return switch (suiteTag) {
+      CryptoSuiteId.hybridEd25519MlDsa65 => HybridPqSuite.hybridEd25519MlDsa65,
+      CryptoSuiteId.hybridEd25519MlDsa87 => HybridPqSuite.hybridEd25519MlDsa87,
+      _ => null,
+    };
   }
 
   factory TaggedKeyStatus.fromJson(Map<String, dynamic> json) {
@@ -43,6 +44,7 @@ class TaggedKeyStatus {
     final nextNonce = json['next_nonce'];
     if (active is! bool ||
         upgraded is! bool ||
+        json['classical_disabled'] is! bool ||
         nextHeight is! int ||
         nextNonce is! int) {
       throw const FormatException('Unexpected tagged-key status response');

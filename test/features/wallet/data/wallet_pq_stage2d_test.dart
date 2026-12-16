@@ -1,10 +1,14 @@
+import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/datasources/wallet_remote_datasource.dart';
 import 'package:wrfcoin_mobile/features/wallet/domain/pq_upgrade_notice.dart';
 import 'package:wrfcoin_mobile/services/crypto/pq_hybrid.dart';
 import 'package:wrfcoin_mobile/services/crypto/signed_transfer.dart';
 import 'package:wrfcoin_mobile/services/crypto/transparent_transfer_authorization.dart';
+
+import '../../../test_helpers/signing_networks.dart';
 
 class _PqRecorder {
   final List<RequestOptions> requests = <RequestOptions>[];
@@ -103,6 +107,142 @@ void main() {
       'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
   const to = '0x2222222222222222222222222222222222222222';
   const domain = TransferSigningDomain(chainId: '888', networkId: 'testnet');
+
+  tearDown(AppNetwork.debugReset);
+  for (final network in WrfNetwork.values) {
+    final active = signingNetworks.profile(network)!;
+    final other = signingNetworks.profile(
+      network == WrfNetwork.mainnet ? WrfNetwork.testnet : WrfNetwork.mainnet,
+    )!;
+
+    test(
+      'picker binds both upgrade proofs and both hybrid suites to ${network.name}',
+      () async {
+        AppNetwork.debugOverride(signingNetworks, saved: network.name);
+        final recorder = _PqRecorder();
+        // Deliberately use the production constructor without a domain override.
+        final ds = WalletRemoteDataSource(recorder.dio());
+        for (final suite in HybridPqSuite.values) {
+          final account = await HybridPqAccount.deriveFromMnemonic(
+            mnemonic,
+            suite: suite,
+          );
+          addTearDown(account.destroy);
+          final from = account.classicalAddress;
+          await ds.submitTaggedKeyUpgrade(
+            address: from,
+            account: account,
+            stationOwnerAcknowledged: true,
+            allowlistAcknowledged: true,
+            nodeBondAcknowledged: true,
+          );
+          final upgrade = recorder.requests.last.data as Map<String, Object>;
+          final pk = pqHexToBytes(upgrade['new_public_key'] as String);
+          final proof = pqHexToBytes(
+            upgrade['new_key_pop_signature'] as String,
+          );
+          final authorization = Signature(
+            pqHexToBytes(upgrade['current_auth_signature'] as String),
+            publicKey: SimplePublicKey(
+              account.ed25519PublicKey,
+              type: KeyPairType.ed25519,
+            ),
+          );
+          await ds.sendHybridPqTransaction(
+            from: from,
+            to: to,
+            amountBaseUnits: '150000000',
+            account: account,
+          );
+          final body = recorder.requests.last.data as Map<String, Object>;
+          expect(body.containsKey('auth_signature'), isFalse);
+          final tagged = body[taggedKeyAuthMember] as Map<String, String>;
+          expect(pqHexToBytes(tagged['public_key']!), orderedEquals(pk));
+          final sig = pqHexToBytes(tagged['signature']!);
+          for (final chain in [active.chainId, other.chainId]) {
+            for (final name in [active.networkId, other.networkId]) {
+              final valid = chain == active.chainId && name == active.networkId;
+              final current = upgradeCurrentAuthMessage(
+                chainId: chain,
+                networkId: name,
+                account: parseAddress20(from),
+                nonce: BigInt.zero,
+                currentSuite: CryptoSuiteId.ed25519,
+                newTaggedPublicKey: pk,
+              );
+              expect(
+                await Ed25519().verify(current, signature: authorization),
+                valid,
+              );
+              final pop = upgradeNewPopMessage(
+                chainId: chain,
+                networkId: name,
+                account: parseAddress20(from),
+                nonce: BigInt.zero,
+                newTaggedPublicKey: pk,
+              );
+              expect(
+                await verifyHybridTaggedSignature(
+                  taggedPublicKey: pk,
+                  message: pop,
+                  taggedSignature: proof,
+                ),
+                valid,
+              );
+              final inner = transparentTransferAuthorizationMessage(
+                chainId: chain,
+                networkId: name,
+                from: from,
+                to: to,
+                amountBaseUnits: 150000000,
+                nonce: 3,
+              );
+              expect(
+                await verifyHybridTaggedSignature(
+                  taggedPublicKey: pk,
+                  message: taggedDebitMessage(suite, inner),
+                  taggedSignature: sig,
+                ),
+                valid,
+              );
+            }
+          }
+        }
+      },
+    );
+
+    test(
+      'a stale ${network.name} client cannot submit after a picker change',
+      () async {
+        AppNetwork.debugOverride(signingNetworks, saved: network.name);
+        final recorder = _PqRecorder();
+        final ds = WalletRemoteDataSource(recorder.dio());
+        final account = await HybridPqAccount.deriveFromMnemonic(mnemonic);
+        addTearDown(account.destroy);
+        AppNetwork.debugOverride(signingNetworks, saved: other.networkId);
+        await expectLater(
+          ds.sendHybridPqTransaction(
+            from: account.classicalAddress,
+            to: to,
+            amountBaseUnits: '1',
+            account: account,
+          ),
+          throwsStateError,
+        );
+        await expectLater(
+          ds.submitTaggedKeyUpgrade(
+            address: account.classicalAddress,
+            account: account,
+            stationOwnerAcknowledged: true,
+            allowlistAcknowledged: true,
+            nodeBondAcknowledged: true,
+          ),
+          throwsStateError,
+        );
+        expect(recorder.requests, isEmpty);
+      },
+    );
+  }
 
   test(
     'getTaggedKeyStatus and submitTaggedKeyUpgrade build a verifiable ML-DSA-65 upgrade',

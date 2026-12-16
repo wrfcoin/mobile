@@ -130,6 +130,7 @@ void main() {
       );
       expect(find.text('Sent successfully'), findsNothing);
       // Fee on open, fee after the PIN, then the one read the signature uses.
+      expect(transport.statusReads, 1);
       expect(transport.nonceReads, 3);
       expect(transport.sends, hasLength(1));
       expect(transport.sends.single.extra['noRetry'], true);
@@ -185,6 +186,7 @@ void main() {
       );
       await pumpFrames(tester, frames: 20);
       // Fee on open, fee after the PIN, then the one read the signature uses.
+      expect(transport.statusReads, 1);
       expect(transport.nonceReads, 3);
       expect(transport.sends, hasLength(1));
       expect(find.text('Sent successfully'), findsNothing);
@@ -201,6 +203,7 @@ void main() {
     expect(find.text('Authentication required to send'), findsOneWidget);
     expect(find.text('Confirm Send'), findsNothing);
     // Only the fee read on open; nothing is signed, so no signing read.
+    expect(transport.statusReads, 1);
     expect(transport.nonceReads, 1);
     expect(transport.sends, isEmpty);
     expect(tester.takeException(), isNull);
@@ -239,6 +242,20 @@ class _Transport {
           final path = options.path;
           Object payload;
           if (options.method == 'GET' &&
+              path == ApiConstants.walletTaggedKeyStatus(sender)) {
+            statusReads++;
+            payload = {
+              'data': {
+                'address': sender,
+                'feature_active_at_next_height': true,
+                'next_height': 10263,
+                'next_nonce': 0,
+                'generation': 0,
+                'upgraded': false,
+                'classical_disabled': false,
+              },
+            };
+          } else if (options.method == 'GET' &&
               path == ApiConstants.walletAccountNonce(sender)) {
             nonceReads++;
             payload = {
@@ -300,5 +317,6 @@ class _Transport {
   final List<int> publicKey;
   final Dio dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:1/api'));
   final List<RequestOptions> sends = [];
+  int statusReads = 0;
   int nonceReads = 0;
 }
