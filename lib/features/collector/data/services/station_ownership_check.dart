@@ -11,10 +11,9 @@ class StationOwnershipCheck {
 
   final ApiClient _api;
 
-  /// True when any check found a station. False only when the phone station
-  /// and the station list were both read and neither has one. Null (unknown)
-  /// for anything less: signed out, offline, the list switched off or cut
-  /// short.
+  /// True when any check found a station. False only when all three checks
+  /// answered and none has one. Null (unknown) for anything less: signed out,
+  /// offline, a service unavailable, the list switched off or cut short.
   Future<bool?> ownsStation(String address) async {
     final owner = address.trim().toLowerCase();
     final [ledger, phone, listed] = await Future.wait([
@@ -23,15 +22,21 @@ class StationOwnershipCheck {
       _listedStation(),
     ]);
     if (ledger == true || phone == true || listed == true) return true;
-    return phone == false && listed == false ? false : null;
+    return ledger == false && phone == false && listed == false ? false : null;
   }
 
+  /// Only the ownership service's own "not registered" answer is a no. A ledger
+  /// that does not name this account is unknown: a signed-out read says the same.
   Future<bool?> _ledgerOwner(String owner) async {
     try {
       final ledger = await DioStationOwnerApi(
         _api.dio,
       ).readLedger(deriveMobileStationId(owner));
-      return ledger.isOwner;
+      return ledger.isOwner ? true : null;
+    } on StationOwnerException catch (e) {
+      return e.refusal == StationOwnerRefusal.stationNotRegistered
+          ? false
+          : null;
     } catch (_) {
       return null;
     }

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,10 +8,12 @@ import 'package:fpdart/fpdart.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/models/tagged_key_status.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/models/wallet_model.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/repositories/wallet_repository_impl.dart';
+import 'package:wrfcoin_mobile/features/collector/data/services/station_ownership_check.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/providers/pq_signing_provider.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/providers/wallet_provider.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/screens/post_quantum_wallet_screen.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/widgets/pq_upgrade_notices.dart';
+import 'package:wrfcoin_mobile/services/api/api_client.dart';
 import 'package:wrfcoin_mobile/services/auth/biometric_service.dart';
 import 'package:wrfcoin_mobile/services/crypto/key_manager.dart';
 import 'package:wrfcoin_mobile/services/crypto/pq_hybrid.dart';
@@ -216,6 +219,65 @@ void main() {
     await _tapVisible(tester, find.byKey(PqUpgradeNotices.upgradeButtonKey));
     expect(repo.taggedKeyUpgradeCalls, 0);
     expect(find.text('You own a station — please wait'), findsOneWidget);
+    expect(find.byKey(PqUpgradeNotices.upgradeButtonKey), findsNothing);
+  });
+
+  testWidgets('the ownership service failing at the last moment sends nothing', (
+    tester,
+  ) async {
+    var available = true;
+    final derived = await WalletSetupService().importFromMnemonic(_mnemonic);
+    final dio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (o, h) {
+            final mine = o.path.endsWith('/mine');
+            final response = Response<dynamic>(
+              requestOptions: o,
+              statusCode: mine
+                  ? 200
+                  : o.path.endsWith('/ownership') && !available
+                  ? 503
+                  : 404,
+              data: mine
+                  ? {'success': true, 'stations': <Object>[], 'truncated': false}
+                  : {
+                      'error': {
+                        'code': !o.path.endsWith('/ownership')
+                            ? 'NOT_REGISTERED'
+                            : available
+                            ? 'STATION_NOT_REGISTERED'
+                            : 'OWNERSHIP_STATE_UNAVAILABLE',
+                      },
+                    },
+            );
+            mine
+                ? h.resolve(response)
+                : h.reject(
+                    DioException.badResponse(
+                      statusCode: response.statusCode!,
+                      requestOptions: o,
+                      response: response,
+                    ),
+                  );
+          },
+        ),
+      );
+    final repo = await upgradable();
+    await _pumpScreen(
+      tester,
+      repo,
+      stationCheck: () =>
+          StationOwnershipCheck(ApiClient(dio: dio)).ownsStation(
+            derived.address,
+          ),
+    );
+    await _tapVisible(tester, find.byKey(PqUpgradeNotices.allowlistTickKey));
+    await _tapVisible(tester, find.byKey(PqUpgradeNotices.nodeBondTickKey));
+    available = false;
+    await _tapVisible(tester, find.byKey(PqUpgradeNotices.upgradeButtonKey));
+    expect(repo.taggedKeyUpgradeCalls, 0);
+    expect(find.text('We could not check for a station'), findsOneWidget);
     expect(find.byKey(PqUpgradeNotices.upgradeButtonKey), findsNothing);
   });
 

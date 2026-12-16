@@ -17,6 +17,13 @@ const _notRegistered = (
     'error': {'code': 'NOT_REGISTERED'},
   },
 );
+const _ledgerNotRegistered = (
+  404,
+  {
+    'success': false,
+    'error': {'code': 'STATION_NOT_REGISTERED'},
+  },
+);
 const _noStations = (
   200,
   {'success': true, 'stations': <Object>[], 'truncated': false},
@@ -30,6 +37,7 @@ void main() {
   Future<ProviderContainer> start({
     required _Answer phone,
     required _Answer Function() mine,
+    _Answer Function()? ledger,
   }) async {
     final dio = Dio()
       ..interceptors.add(
@@ -38,8 +46,18 @@ void main() {
             final (status, body) = switch (o.path) {
               '/weather/stations/mobile' => phone,
               '/weather/stations/mine' => mine(),
+              final p when p.endsWith('/ownership') =>
+                ledger?.call() ?? _ledgerNotRegistered,
               _ => (404, null),
             };
+            if (status == 0) {
+              return h.reject(
+                DioException.receiveTimeout(
+                  timeout: const Duration(seconds: 1),
+                  requestOptions: o,
+                ),
+              );
+            }
             final response = Response<dynamic>(
               requestOptions: o,
               statusCode: status,
@@ -76,8 +94,16 @@ void main() {
     return container;
   }
 
-  Future<bool?> check({required _Answer phone, required _Answer mine}) async {
-    final container = await start(phone: phone, mine: () => mine);
+  Future<bool?> check({
+    required _Answer phone,
+    required _Answer mine,
+    _Answer ledger = _ledgerNotRegistered,
+  }) async {
+    final container = await start(
+      phone: phone,
+      mine: () => mine,
+      ledger: () => ledger,
+    );
     return container.read(pqUpgradeOwnsStationProvider.future);
   }
 
@@ -95,7 +121,7 @@ void main() {
     );
   });
 
-  test('both checks answered, no station: false', () async {
+  test('all three checks answered, no station: false', () async {
     expect(await check(phone: _notRegistered, mine: _noStations), isFalse);
   });
 
@@ -151,4 +177,48 @@ void main() {
   test('phone station status unreadable: unknown', () async {
     expect(await check(phone: (503, null), mine: _noStations), isNull);
   });
+
+  for (final (why, answer) in <(String, _Answer)>[
+    ('unavailable', (503, {'error': {'code': 'OWNERSHIP_STATE_UNAVAILABLE'}})),
+    ('timed out', (0, null)),
+    ('a generic 404', (404, null)),
+    ('a station it cannot find', (404, {'error': {'code': 'STATION_NOT_FOUND'}})),
+    ('a contract mismatch', (502, {'error': {'code': 'CORE4_CONTRACT_MISMATCH'}})),
+    ('malformed', (200, {'isOwner': false})),
+    ('not an object', (200, 'ok')),
+    ('rate limited', (429, {'error': {'code': 'RATE_LIMITED'}})),
+    ('naming another or no signed-in owner', (200, _ledger(isOwner: false))),
+  ]) {
+    test('ownership service $why: unknown', () async {
+      expect(
+        await check(phone: _notRegistered, mine: _noStations, ledger: answer),
+        isNull,
+      );
+    });
+  }
+
+  test('the ownership service naming this account: true', () async {
+    expect(
+      await check(
+        phone: _notRegistered,
+        mine: _noStations,
+        ledger: (200, _ledger(isOwner: true)),
+      ),
+      isTrue,
+    );
+  });
 }
+
+Map<String, Object?> _ledger({required bool isOwner}) => {
+  'owner': syntheticAddress,
+  'ownerCommitment': 'a' * 64,
+  'isOwner': isOwner,
+  'ownerNonce': 0,
+  'frozen': null,
+  'ownerDeactivated': false,
+  'pendingRecovery': null,
+  'rewardsSuspended': false,
+  'features': {'stationOwnerConsent': true, 'stationOwnerActions': true},
+  'observedAtHeight': 10,
+  'settledHeight': 9,
+};
