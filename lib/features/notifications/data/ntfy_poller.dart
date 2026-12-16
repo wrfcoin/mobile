@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/network/app_network.dart';
 import '../../../services/notifications/push_service.dart';
 import 'payout_notifications.dart';
 
@@ -20,12 +21,16 @@ String suggestNtfyTopic([Random? random]) {
 /// This phone's own topic and how far it has read. SharedPreferences, because
 /// the Workmanager isolate reads it too. The topic only unlocks payout notices
 /// for public chain addresses, so it needs no key-grade storage.
+///
+/// Each network has its own: the wallet address is the same on both, a payout
+/// is not. Testnet keeps the original keys.
 class NtfyDeviceStore {
   const NtfyDeviceStore();
 
-  static const _topicKey = 'payout_ntfy_topic';
-  static const _serverKey = 'payout_ntfy_server';
-  static const _sinceKey = 'payout_ntfy_since';
+  static const _topicBaseKey = 'payout_ntfy_topic';
+  static String get _topicKey => AppNetwork.scopedKey(_topicBaseKey);
+  static String get _serverKey => AppNetwork.scopedKey('payout_ntfy_server');
+  static String get _sinceKey => AppNetwork.scopedKey('payout_ntfy_since');
 
   Future<SharedPreferences> _prefs() async {
     final prefs = await SharedPreferences.getInstance();
@@ -36,6 +41,13 @@ class NtfyDeviceStore {
   Future<String?> topic() async => (await _prefs()).getString(_topicKey);
   Future<String?> server() async => (await _prefs()).getString(_serverKey);
   Future<String?> since() async => (await _prefs()).getString(_sinceKey);
+
+  /// Whether alerts are on for any network, so the periodic check is needed.
+  Future<bool> anyTopic() async {
+    final prefs = await _prefs();
+    return prefs.getString(_topicBaseKey) != null ||
+        prefs.getString(AppNetwork.mainnetKey(_topicBaseKey)) != null;
+  }
 
   Future<void> saveSince(String since) async {
     await (await _prefs()).setString(_sinceKey, since);
@@ -67,7 +79,14 @@ typedef ShowPayoutNotice = Future<void> Function({
   bool alert,
 });
 
-/// Reads this phone's topic from ntfy and shows what arrived as local
+/// [title] with the network named, unless the server already did: a payout on
+/// testnet must never read like one on mainnet.
+String payoutAlertTitle(String title, NetworkProfile network) =>
+    title.toLowerCase().contains(network.networkId)
+    ? title
+    : '$title (${network.label})';
+
+/// Reads the active network's topic from ntfy and shows what arrived as local
 /// notifications, so no ntfy app, account or paid push service is needed. This
 /// uses its own plain Dio: the wallet session never goes to the ntfy server.
 class NtfyPoller {
@@ -117,7 +136,7 @@ class NtfyPoller {
     for (final (index, message) in recent.indexed) {
       await show(
         id: message.id.hashCode & 0x7fffffff,
-        title: message.title,
+        title: payoutAlertTitle(message.title, AppNetwork.active),
         body: message.body,
         // One check, one alert: a producer is paid every block, so a check
         // can find several payouts, and each used to make its own sound.

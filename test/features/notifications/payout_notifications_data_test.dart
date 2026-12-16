@@ -6,8 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wrfcoin_mobile/core/errors/failures.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/notifications/data/ntfy_poller.dart';
 import 'package:wrfcoin_mobile/features/notifications/data/payout_notifications.dart';
+
+import '../../test_helpers/signing_networks.dart';
 
 const _address = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const _id = '6f1d2c4e-8a8b-4c1e-9d6a-1f2e3d4c5b6a';
@@ -343,7 +346,7 @@ void main() {
         startsWith('https://ntfy.sh/$_topic/json'),
       );
       expect(request.uri.queryParameters, {'poll': '1', 'since': '1700'});
-      expect(shown, ['WRFCoin|paid m1', 'WRFCoin|paid m2']);
+      expect(shown, ['WRFCoin (Testnet)|paid m1', 'WRFCoin (Testnet)|paid m2']);
       expect(await store.since(), 'm2');
     });
 
@@ -366,7 +369,7 @@ void main() {
         ),
       );
       expect(await poller(server).pollOnce(), NtfyPoller.maxShownPerPoll);
-      expect(shown.first, 'WRFCoin|paid m3');
+      expect(shown.first, 'WRFCoin (Testnet)|paid m3');
       expect(await store.since(), 'm7');
     });
 
@@ -405,6 +408,98 @@ void main() {
       );
       expect(await poller(server).pollOnce(), 0);
       expect(server.requests, isEmpty);
+    });
+
+    test('a title from the server gets the network too', () async {
+      await store.save(topic: _topic, server: 'https://ntfy.sh', since: '1');
+      final server = _Server(
+        (_) => ResponseBody.fromString(line('m1', title: 'WRFCoin payout'), 200),
+      );
+      await poller(server).pollOnce();
+      expect(shown, ['WRFCoin payout (Testnet)|paid m1']);
+    });
+
+    test('a title that already names the network is left alone', () async {
+      await store.save(topic: _topic, server: 'https://ntfy.sh', since: '1');
+      final server = _Server(
+        (_) => ResponseBody.fromString(
+          line('m1', title: 'WRFCoin testnet payout'),
+          200,
+        ),
+      );
+      await poller(server).pollOnce();
+      expect(shown, ['WRFCoin testnet payout|paid m1']);
+    });
+
+    group('per network', () {
+      const mainnetTopic = 'wrfcoin-pay-00112233aabbccdd';
+      setUp(
+        () => AppNetwork.debugOverride(signingNetworks, saved: 'testnet'),
+      );
+      tearDown(AppNetwork.debugReset);
+
+      test('testnet alerts are not read while on mainnet, and resume where '
+          'they were', () async {
+        // Saved by an earlier version: a testnet topic.
+        SharedPreferences.setMockInitialValues({
+          'payout_ntfy_topic': _topic,
+          'payout_ntfy_server': 'https://ntfy.sh',
+          'payout_ntfy_since': '1700',
+        });
+        final server = _Server(
+          (_) => ResponseBody.fromString(line('m1'), 200),
+        );
+        AppNetwork.activate('mainnet');
+        expect(await store.topic(), isNull);
+        expect(await poller(server).pollOnce(), 0);
+        expect(server.requests, isEmpty);
+
+        AppNetwork.activate('testnet');
+        expect(await poller(server).pollOnce(), 1);
+        expect(server.requests.single.uri.queryParameters['since'], '1700');
+      });
+
+      test('each network has its own topic, place and label', () async {
+        await store.save(topic: _topic, server: 'https://ntfy.sh', since: '1');
+        AppNetwork.activate('mainnet');
+        await store.save(
+          topic: mainnetTopic,
+          server: 'https://ntfy.example',
+          since: '2',
+        );
+        final server = _Server(
+          (_) => ResponseBody.fromString(line('m9'), 200),
+        );
+        await poller(server).pollOnce();
+        expect(
+          server.requests.single.uri.toString(),
+          startsWith('https://ntfy.example/$mainnetTopic/json'),
+        );
+        expect(shown, ['WRFCoin (Mainnet)|paid m9']);
+        expect(await store.since(), 'm9');
+        AppNetwork.activate('testnet');
+        expect(await store.topic(), _topic);
+        expect(await store.since(), '1');
+      });
+
+      test('turning one network off keeps the other', () async {
+        await store.save(topic: _topic, server: 'https://ntfy.sh', since: '1');
+        AppNetwork.activate('mainnet');
+        expect(await store.anyTopic(), isTrue);
+        await store.save(
+          topic: mainnetTopic,
+          server: 'https://ntfy.sh',
+          since: '2',
+        );
+        await store.clear();
+        expect(await store.topic(), isNull);
+        // The periodic check is still needed for testnet.
+        expect(await store.anyTopic(), isTrue);
+        AppNetwork.activate('testnet');
+        expect(await store.topic(), _topic);
+        await store.clear();
+        expect(await store.anyTopic(), isFalse);
+      });
     });
 
     test('clearing forgets the topic and the place', () async {
