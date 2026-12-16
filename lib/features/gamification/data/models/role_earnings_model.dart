@@ -1,3 +1,5 @@
+import '../../../../core/network/app_network.dart';
+
 enum EarningsRole {
   contribution('Weather data'),
   attester('Oracles & attesters'),
@@ -27,9 +29,11 @@ enum EarningsStatus { available, unsupported, unavailable }
 
 /// The backend still answers `unsupported` for the node role because it has no
 /// node board. That is not the same as nodes going unpaid, so the phone does
-/// not repeat "not implemented": bonded nodes are paid.
-const String kNodePaymentsNotice =
-    'Bonded nodes are paid. This list does not show node payments yet.';
+/// not repeat "not implemented": bonded nodes are paid. On mainnet it says
+/// only what the list lacks, and promises no pay.
+String get kNodePaymentsNotice => AppNetwork.active.isMainnet
+    ? 'This list does not show node payments yet.'
+    : 'Bonded nodes are paid. This list does not show node payments yet.';
 
 Map<String, dynamic> object(dynamic value) {
   if (value is! Map) throw const FormatException('Invalid earnings contract');
