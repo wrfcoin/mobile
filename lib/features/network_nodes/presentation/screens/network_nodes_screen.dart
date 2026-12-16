@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/layout/responsive_layout.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/network/public_read.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/public_read_widgets.dart';
@@ -44,7 +45,7 @@ class NetworkNodesScreen extends ConsumerWidget {
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             Text(
-              'Who signs the blocks, who has bonded a node, and who checks weather readings on the WRFCoin testnet, read from the chain itself. Anyone can climb: run a node, bond it, then earn a seat as an attester and a producer.',
+              'Who signs the blocks, who has bonded a node, and who checks weather readings on ${AppNetwork.active.fullNameInText}, read from the chain itself. Anyone can climb: run a node, bond it, then earn a seat as an attester and a producer.',
               style: TextStyle(color: muted, fontSize: 13),
             ),
             const SizedBox(height: 16),
@@ -268,7 +269,7 @@ class _ProducersBody extends StatelessWidget {
           _ProducerRow(producer: p, read: w?.read),
         const SizedBox(height: 8),
         Text(
-          'Blocks ${publicCount(w?.fromHeight)}–${publicCount(w?.toHeight)}: ${publicCount(w?.read)} read$extras. Names come from the testnet genesis roster; activity comes from each block\'s producer key.',
+          'Blocks ${publicCount(w?.fromHeight)}–${publicCount(w?.toHeight)}: ${publicCount(w?.read)} read$extras. Names come from the ${AppNetwork.active.nameInText} genesis roster; activity comes from each block\'s producer key.',
           style: TextStyle(color: muted, fontSize: 12),
         ),
       ],

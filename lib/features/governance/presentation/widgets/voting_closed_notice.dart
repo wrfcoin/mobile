@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/network/app_network.dart';
 import '../../../../core/theme/app_theme.dart';
 
 /// Says plainly why nobody can vote, in place of a vote action.
@@ -13,18 +14,18 @@ class VotingClosedNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Card(
+    return Card(
       child: Padding(
-        padding: EdgeInsets.all(16),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "Voting isn't open on testnet yet",
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              "Voting isn't open on ${AppNetwork.active.nameInText} yet",
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
-            SizedBox(height: 8),
-            Text(
+            const SizedBox(height: 8),
+            const Text(
               "Only locked stake counts as voting power right now, and "
               "ordinary wallets don't have any. Voting will open once a "
               "wallet's vote can really be counted.",

@@ -300,8 +300,10 @@ class AppSettingsScreen extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.info_outline),
                 title: const Text('About'),
-                subtitle: const Text(
-                  'App name, licence, testnet notice and open-source notices.',
+                subtitle: Text(
+                  AppNetwork.active.isMainnet
+                      ? 'App name, licence and open-source notices.'
+                      : 'App name, licence, testnet notice and open-source notices.',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showAboutDialog(

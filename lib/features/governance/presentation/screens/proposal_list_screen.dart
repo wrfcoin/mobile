@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/errors/failures.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_error_widget.dart';
 import '../../../../core/widgets/shimmer_loading.dart';
@@ -59,12 +60,13 @@ class ProposalListScreen extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Text proposals signed by testnet wallets. A passed proposal '
+              Text(
+                'Text proposals signed by ${AppNetwork.active.nameInText} '
+                'wallets. A passed proposal '
                 'is only recorded: nothing it says is carried out. Each wallet '
                 'that held at least 1 WRF when it was proposed gets one vote, '
                 'so results count wallets, not people.',
-                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
               ),
               if (list.featureActive) ...[
                 const SizedBox(height: 12),

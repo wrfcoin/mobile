@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/constants/api_constants.dart';
+import '../../core/network/app_network.dart';
 import '../../services/api/api_client.dart';
 
 /// The public web page that shows one station reading and the block it landed
@@ -66,7 +67,8 @@ class ProofCardLinkService {
   Future<Uri?> share(String commitId) async {
     final uri = await resolve(commitId);
     if (uri == null) return null;
-    await _share('My weather station reading on the WRFCoin testnet: $uri');
+    final network = AppNetwork.active.fullNameInText;
+    await _share('My weather station reading on $network: $uri');
     return uri;
   }
 
