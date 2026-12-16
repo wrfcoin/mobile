@@ -7,16 +7,6 @@ and checks that it is a positive JavaScript-safe integer. The network define
 still defaults to `testnet`. Confirm both values against the selected deployment.
 Debug builds retain their development default.
 
-Run `bash scripts/test-release-chain-define.sh` to compile the real signing
-domain: unset and empty release/profile values must fail; explicit test chain values
-must survive compilation; the debug default must remain unchanged. The CI
-analyze-test job runs these controls. No keystore or node is needed.
-
-The profile helper also requires `WRFCOIN_CHAIN_ID` and passes it unchanged.
-For example, set `WRFCOIN_CHAIN_ID=<confirmed-chain-id>` before running
-`scripts/build_profile_apk.sh <https-api-url>`. Its stub-only control is
-`bash scripts/test_build_profile_apk_gate.sh`; no APK or network access is needed.
-
 ## Fastlane network selection
 
 The app always includes Testnet. Set the repository variable
@@ -38,3 +28,15 @@ precedence over the build default.
 
 Run `ruby scripts/test-release-network.rb` for the offline argument checks.
 These stub the existing DNS and pin validation commands and do not build an app.
+
+## Offline build checks
+
+Run `bash scripts/test-release-chain-define.sh` to compile the real signing
+domain: unset and empty release/profile values must fail; explicit test chain values
+must survive compilation; the debug default must remain unchanged. The CI
+analyze-test job runs these controls. No keystore or node is needed.
+
+The profile helper also requires `WRFCOIN_CHAIN_ID` and passes it unchanged.
+For example, set `WRFCOIN_CHAIN_ID=<confirmed-chain-id>` before running
+`scripts/build_profile_apk.sh <https-api-url>`. Its stub-only control is
+`bash scripts/test_build_profile_apk_gate.sh`; no APK or network access is needed.
