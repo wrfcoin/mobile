@@ -6,20 +6,21 @@ import 'safety_notice.dart';
 /// The notices shown before a post-quantum account upgrade, with the ticks
 /// the person must give before [onUpgrade] can run.
 ///
-/// Every account sees the station notice, the send-allowlist notice and the
-/// node-bond notice. The allowlist and node-bond notices each need a tick.
-/// When [ownsStation] is true, or unknown (`null`), the station-owner notice
-/// and its tick replace the plain station notice.
+/// The upgrade is offered only when [ownsStation] is false. When it is true, or
+/// unknown (`null`), the panel says why the upgrade waits and has no ticks and
+/// no upgrade button.
 ///
-/// The upgrade button stays disabled until every required tick is given. A
-/// screen that uses this panel then calls
-/// `WalletRemoteDataSource.submitTaggedKeyUpgrade` with every acknowledgement
-/// set to true.
+/// Otherwise every account sees what the upgrade does, the station notice, the
+/// send-allowlist notice and the node-bond notice. The last two each need a
+/// tick, and the upgrade button stays disabled until both are given. A screen
+/// that uses this panel then calls `WalletRemoteDataSource.
+/// submitTaggedKeyUpgrade` with every acknowledgement set to true.
 class PqUpgradeNotices extends StatefulWidget {
   const PqUpgradeNotices({
     super.key,
     required this.ownsStation,
     required this.onUpgrade,
+    this.onCheckAgain,
     this.busy = false,
   });
 
@@ -29,10 +30,12 @@ class PqUpgradeNotices extends StatefulWidget {
   /// Runs the upgrade. Called only after every required tick.
   final VoidCallback onUpgrade;
 
+  /// Repeats the station check, offered when its answer is unknown.
+  final VoidCallback? onCheckAgain;
+
   /// Disables the button while an upgrade is being sent.
   final bool busy;
 
-  static const stationTickKey = Key('pq-upgrade-station-tick');
   static const allowlistTickKey = Key('pq-upgrade-allowlist-tick');
   static const nodeBondTickKey = Key('pq-upgrade-node-bond-tick');
   static const upgradeButtonKey = Key('pq-upgrade-button');
@@ -42,14 +45,10 @@ class PqUpgradeNotices extends StatefulWidget {
 }
 
 class _PqUpgradeNoticesState extends State<PqUpgradeNotices> {
-  bool _stationAck = false;
   bool _allowlistAck = false;
   bool _nodeBondAck = false;
 
-  bool get _needsStationTick => widget.ownsStation != false;
-
-  bool get _ready =>
-      (!_needsStationTick || _stationAck) && _allowlistAck && _nodeBondAck;
+  bool get _ready => _allowlistAck && _nodeBondAck;
 
   Widget _tick({
     required Key key,
@@ -73,29 +72,41 @@ class _PqUpgradeNoticesState extends State<PqUpgradeNotices> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.ownsStation == true) {
+      return const SafetyNotice(
+        title: pqUpgradeStationOwnerTitle,
+        body: pqUpgradeStationOwnerNotice,
+        tone: SafetyTone.caution,
+      );
+    }
+    if (widget.ownsStation == null) {
+      return SafetyNotice(
+        title: pqUpgradeStationUnknownTitle,
+        body: pqUpgradeStationUnknownNotice,
+        tone: SafetyTone.caution,
+        children: [
+          if (widget.onCheckAgain != null)
+            TextButton(
+              // The theme's button green is hard to read on the notice colour.
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.onSurface,
+              ),
+              onPressed: widget.onCheckAgain,
+              child: const Text('Check again'),
+            ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_needsStationTick)
-          SafetyNotice(
-            title: widget.ownsStation == true
-                ? pqUpgradeStationOwnerTitle
-                : 'Station owners, please wait',
-            body: widget.ownsStation == true
-                ? pqUpgradeStationOwnerNotice
-                : pqUpgradeStationUnknownNotice,
-            tone: SafetyTone.caution,
-            children: [
-              _tick(
-                key: PqUpgradeNotices.stationTickKey,
-                label: pqUpgradeStationConfirmLabel,
-                value: _stationAck,
-                onChanged: (v) => setState(() => _stationAck = v),
-              ),
-            ],
-          )
-        else
-          const SafetyNotice(body: pqUpgradeStationNotice, title: 'Stations'),
+        const SafetyNotice(
+          title: pqUpgradeWhatItDoesTitle,
+          body: pqUpgradeWhatItDoesNotice,
+          tone: SafetyTone.caution,
+        ),
+        const SizedBox(height: 12),
+        const SafetyNotice(title: 'Stations', body: pqUpgradeStationNotice),
         const SizedBox(height: 12),
         SafetyNotice(
           title: pqUpgradeAllowlistTitle,

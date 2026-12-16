@@ -37,6 +37,7 @@ Future<void> _pumpScreen(
   WidgetTester tester,
   FakeWalletRepository repository, {
   bool? ownsStation,
+  Future<bool?> Function()? stationCheck,
 }) async {
   final derived = await WalletSetupService().importFromMnemonic(_mnemonic);
   final storage = InMemoryKeyValueStorage();
@@ -62,7 +63,9 @@ Future<void> _pumpScreen(
         walletProvider.overrideWith(
           () => _FixedWalletNotifier(derived.address),
         ),
-        pqUpgradeOwnsStationProvider.overrideWith((_) async => ownsStation),
+        pqUpgradeOwnsStationProvider.overrideWith(
+          (_) => stationCheck?.call() ?? Future.value(ownsStation),
+        ),
       ],
       child: const MaterialApp(home: PostQuantumWalletScreen()),
     ),
@@ -128,12 +131,11 @@ void main() {
         }),
       );
 
-      await _pumpScreen(tester, repo, ownsStation: null);
+      await _pumpScreen(tester, repo, ownsStation: false);
       final button = find.byKey(PqUpgradeNotices.upgradeButtonKey);
       expect(button, findsOneWidget);
       expect(tester.widget<FilledButton>(button).onPressed, isNull);
 
-      await _tapVisible(tester, find.byKey(PqUpgradeNotices.stationTickKey));
       await _tapVisible(tester, find.byKey(PqUpgradeNotices.allowlistTickKey));
       await _tapVisible(tester, find.byKey(PqUpgradeNotices.nodeBondTickKey));
       expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
@@ -161,6 +163,62 @@ void main() {
     },
   );
 
+  Future<FakeWalletRepository> upgradable() async {
+    final derived = await WalletSetupService().importFromMnemonic(_mnemonic);
+    return FakeWalletRepository(
+      taggedKeyStatusResult: Right(
+        TaggedKeyStatus(
+          address: derived.address,
+          nextHeight: 62205,
+          featureActiveAtNextHeight: true,
+          nextNonce: 0,
+          generation: 0,
+          upgraded: false,
+          classicalDisabled: false,
+        ),
+      ),
+    );
+  }
+
+  for (final (owns, title) in [
+    (true, 'You own a station — please wait'),
+    (null, 'We could not check for a station'),
+  ]) {
+    testWidgets('owns a station: $owns: no upgrade is offered', (tester) async {
+      await _pumpScreen(tester, await upgradable(), ownsStation: owns);
+      expect(find.text(title), findsOneWidget);
+      expect(find.byKey(PqUpgradeNotices.upgradeButtonKey), findsNothing);
+    });
+  }
+
+  testWidgets('an unknown owner can check again', (tester) async {
+    bool? answer;
+    await _pumpScreen(
+      tester,
+      await upgradable(),
+      stationCheck: () async => answer,
+    );
+    expect(find.byKey(PqUpgradeNotices.upgradeButtonKey), findsNothing);
+    answer = false;
+    await _tapVisible(tester, find.text('Check again'));
+    expect(find.byKey(PqUpgradeNotices.upgradeButtonKey), findsOneWidget);
+  });
+
+  testWidgets('a station found at the last moment stops the upgrade', (
+    tester,
+  ) async {
+    bool? answer = false;
+    final repo = await upgradable();
+    await _pumpScreen(tester, repo, stationCheck: () async => answer);
+    await _tapVisible(tester, find.byKey(PqUpgradeNotices.allowlistTickKey));
+    await _tapVisible(tester, find.byKey(PqUpgradeNotices.nodeBondTickKey));
+    answer = true;
+    await _tapVisible(tester, find.byKey(PqUpgradeNotices.upgradeButtonKey));
+    expect(repo.taggedKeyUpgradeCalls, 0);
+    expect(find.text('You own a station — please wait'), findsOneWidget);
+    expect(find.byKey(PqUpgradeNotices.upgradeButtonKey), findsNothing);
+  });
+
   testWidgets(
     'upgraded wallet shows active hybrid status and no upgrade button',
     (tester) async {
@@ -185,6 +243,7 @@ void main() {
       await _pumpScreen(tester, repo, ownsStation: false);
       expect(find.byKey(const Key('pq-upgraded-notice')), findsOneWidget);
       expect(find.textContaining('Ed25519 + ML-DSA-65'), findsOneWidget);
+      expect(find.textContaining('one recovery phrase'), findsOneWidget);
       expect(find.byKey(PqUpgradeNotices.upgradeButtonKey), findsNothing);
     },
   );

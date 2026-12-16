@@ -312,6 +312,9 @@ class ApiConstants {
   static const String oracleStations = '/oracle/stations';
   static const String weatherStations = '/weather/stations';
 
+  /// The signed-in wallet's own stations.
+  static const String myStations = '/weather/stations/mine';
+
   // Operator profiles
   static String operatorProfile(String walletAddress) =>
       '/operators/$walletAddress/profile';
