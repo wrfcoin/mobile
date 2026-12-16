@@ -115,6 +115,12 @@ class WalletRepositoryImpl implements WalletRepository {
       // Classify here, before the general mapper discards timeouts and
       // status codes. Decoding, cancellation and TLS failures stay distinct.
       final code = e.response?.statusCode;
+      if (code == 503) {
+        // A missing Reader is a configuration error. The PQ status provider
+        // must show it immediately instead of retrying the same request.
+        final failure = DioErrorMapper.map(e);
+        if (failure is NotAvailableFailure) return Left(failure);
+      }
       if (e.type == DioExceptionType.connectionError ||
           e.type == DioExceptionType.connectionTimeout ||
           e.type == DioExceptionType.sendTimeout ||

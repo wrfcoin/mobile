@@ -480,6 +480,9 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     final code = failure?.statusCode;
     final legacyEndpoint = code == 404 || code == 501;
     final transient =
+        // A missing Reader suppresses PQ status retries, but the same 503
+        // still permits the locally confirmed classical send path.
+        (failure is NotAvailableFailure && code == 503) ||
         failure is NetworkFailure ||
         (failure is ServerFailure && code != null && code >= 500 && code < 600);
     final fallback =
