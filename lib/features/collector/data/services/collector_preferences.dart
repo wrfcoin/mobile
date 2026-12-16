@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/network/app_network.dart';
+
 final collectorPreferencesProvider = Provider<CollectorPreferences>((ref) {
   return const CollectorPreferences();
 });
@@ -13,7 +15,6 @@ class CollectorPreferences {
   static const _isCollectingKey = 'collector.isCollecting';
   static const _intervalMinutesKey = 'collector.intervalMinutes';
   static const _batteryThresholdKey = 'collector.batteryThreshold';
-  static const _syncedSubmissionCountKey = 'collector.syncedSubmissionCount';
   // Older builds saved a 'WRF settled' figure summed from submit answers
   // (each one the lifetime total in base units). It was wrong, so it is
   // never read and is removed on the next save.
@@ -21,10 +22,18 @@ class CollectorPreferences {
     'collector.rewardTotalsAvailable',
     'collector.earnedRewardWrf',
   ];
-  static const _lastSubmissionIdKey = 'collector.lastSubmissionId';
-  static const _lastCommitIdKey = 'collector.lastCommitId';
-  static const _lastSubmissionStatusKey = 'collector.lastSubmissionStatus';
-  static const _validationEventsKey = 'collector.validationEvents';
+  // What was submitted belongs to the network it went to; the settings above
+  // are the phone's, whatever the network.
+  static String get _syncedSubmissionCountKey =>
+      AppNetwork.scopedKey('collector.syncedSubmissionCount');
+  static String get _lastSubmissionIdKey =>
+      AppNetwork.scopedKey('collector.lastSubmissionId');
+  static String get _lastCommitIdKey =>
+      AppNetwork.scopedKey('collector.lastCommitId');
+  static String get _lastSubmissionStatusKey =>
+      AppNetwork.scopedKey('collector.lastSubmissionStatus');
+  static String get _validationEventsKey =>
+      AppNetwork.scopedKey('collector.validationEvents');
   static const _batteryAskedKey = 'collector.batteryExemptionAsked';
   static const _backgroundExplainedKey = 'collector.backgroundExplained';
   static const _maxValidationEvents = 40;

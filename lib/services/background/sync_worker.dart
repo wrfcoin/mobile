@@ -384,7 +384,7 @@ class SyncWorker {
               apiClient: repository.apiClient,
               db: db,
             ).fetch(owner);
-        final holdKey = 'mobile_station_activation_hold:$stationId';
+        final holdKey = MobileStationStatusService.activationHoldKey(stationId);
         if (status.cached || status.phase != MobileStationPhase.onChain) {
           // A hold means the server said this station is not active yet. It
           // is durable and station-bound, surviving process/background
@@ -422,7 +422,7 @@ class SyncWorker {
         if (terminal.statusCode == 409 &&
             terminal.code == 'STATION_NOT_ACTIVE') {
           await db.upsertOfflineData(
-            'mobile_station_activation_hold:$stationId',
+            MobileStationStatusService.activationHoldKey(stationId),
             'awaiting',
           );
           await discardBeforeActivationCheck();

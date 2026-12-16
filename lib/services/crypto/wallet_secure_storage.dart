@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../core/network/app_network.dart';
 import '../../features/wallet/data/models/address_book_entry.dart';
 import '../../features/wallet/domain/send_allowlist.dart';
 
@@ -65,12 +66,17 @@ class WalletSecureStorage {
     return _storage.write(key: addressBookKey, value: payload);
   }
 
-  /// The latest send's status, encoded by `PendingSend`. Null removes it.
-  Future<String?> getPendingSend() => _storage.read(key: pendingSendKey);
+  /// [pendingSendKey] for the active network: the address is the same on both,
+  /// but a send happens on one of them.
+  static String get _pendingSendKey => AppNetwork.scopedKey(pendingSendKey);
+
+  /// The latest send's status on the active network, encoded by `PendingSend`.
+  /// Null removes it.
+  Future<String?> getPendingSend() => _storage.read(key: _pendingSendKey);
 
   Future<void> savePendingSend(String? encoded) => encoded == null
-      ? _storage.delete(key: pendingSendKey)
-      : _storage.write(key: pendingSendKey, value: encoded);
+      ? _storage.delete(key: _pendingSendKey)
+      : _storage.write(key: _pendingSendKey, value: encoded);
 
   /// Off only when nothing was ever saved. A failed read or a value this app
   /// could not have written fails closed: see [SendAllowlistSettings.unreadableOn].
@@ -100,6 +106,7 @@ class WalletSecureStorage {
       _storage.delete(key: isSocialKey),
       _storage.delete(key: addressBookKey),
       _storage.delete(key: pendingSendKey),
+      _storage.delete(key: AppNetwork.mainnetKey(pendingSendKey)),
       _storage.delete(key: sendAllowlistKey),
     ]);
   }
