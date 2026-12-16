@@ -12,10 +12,10 @@ void main() {
       service = WalletSetupService();
     });
 
-    test('generateWallet returns 12-word mnemonic and derived keys', () async {
+    test('generateWallet returns a 24-word mnemonic and derived keys', () async {
       final result = await service.generateWallet();
 
-      expect(result.mnemonic.split(' ').length, 12);
+      expect(result.mnemonic.split(' ').length, 24);
       expect(result.privateKey.startsWith('0x'), true);
       expect(result.address, matches(RegExp(r'^0x[a-f0-9]{40}$')));
       expect(result.keyScheme, WalletSetupService.keyScheme);

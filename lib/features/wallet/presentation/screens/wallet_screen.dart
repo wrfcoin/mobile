@@ -8,6 +8,7 @@ import '../../../../core/feature_flags/build_flags.dart';
 import '../../../../core/feature_flags/feature_flags.dart';
 import '../../../../core/formatting/app_formatters.dart';
 import '../../../../core/layout/responsive_layout.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/preferences/app_preferences.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/wrf_units.dart';
@@ -623,7 +624,9 @@ class _PasskeyWalletEntry extends ConsumerWidget {
         title: const Text('Passkey wallet'),
         subtitle: Text(
           saved == null
-              ? 'Opens wrfcoin.com in a browser tab'
+              ? AppNetwork.active.isMainnet
+                    ? 'View one you already have'
+                    : 'Opens wrfcoin.com in a browser tab'
               : 'View only · ${saved.substring(0, 6)}…'
                     '${saved.substring(saved.length - 4)}',
         ),

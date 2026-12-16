@@ -29,7 +29,8 @@ const _mnemonic =
 
 class _FixedSetup extends WalletSetupService {
   @override
-  Future<WalletCredentials> generateWallet() => importFromMnemonic(_mnemonic);
+  Future<WalletCredentials> generateWallet({int words = 24}) =>
+      importFromMnemonic(_mnemonic);
 
   @override
   List<int> pickVerificationIndexes(int length, {required int count, random}) =>
@@ -137,7 +138,7 @@ void main() {
     }
   }
 
-  testWidgets('clean install: 12-word wallet, through to Collect', (
+  testWidgets('clean install: a new wallet, through to Collect', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -197,7 +198,7 @@ void main() {
     await tester.tap(find.byKey(const Key('passkey-open-page')));
     await frames(tester, 2);
     expect(browser.opened, 1);
-    expect(find.textContaining('need a 12-word wallet'), findsOneWidget);
+    expect(find.textContaining('needs a wallet with recovery words'), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const Key('passkey-continue')));
     await tester.tap(find.byKey(const Key('passkey-continue')));

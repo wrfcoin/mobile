@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/layout/responsive_layout.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/models/wallet_model.dart';
 import '../../domain/recipient_safety.dart';
@@ -80,7 +81,18 @@ class _PasskeyWalletScreenState extends ConsumerState<PasskeyWalletScreen> {
       body: ResponsiveListView(
         maxContentWidth: 640,
         children: [
-          if (saved == null) ...[
+          if (saved == null && AppNetwork.active.isMainnet) ...[
+            const Text(
+              'On Mainnet, start with a wallet that has recovery words.',
+            ),
+            const SizedBox(height: 16),
+            const _Heading('See a passkey wallet you already have'),
+            const SizedBox(height: 4),
+            const Text(
+              'Open it in the browser that made it, then bring its address '
+              'back here.',
+            ),
+          ] else if (saved == null) ...[
             const Text(
               'A passkey wallet lives on wrfcoin.com and unlocks with your '
               "phone's fingerprint or face. There is no phrase to write down, "
@@ -118,7 +130,11 @@ class _PasskeyWalletScreenState extends ConsumerState<PasskeyWalletScreen> {
           ],
           if (saved == null) ...[
             const SizedBox(height: 24),
-            const _Heading('2. Bring your address back (optional)'),
+            _Heading(
+              AppNetwork.active.isMainnet
+                  ? 'Bring its address back'
+                  : '2. Bring your address back (optional)',
+            ),
             const SizedBox(height: 4),
             const Text(
               'Tap Copy address on that page, come back here and paste it. The '
@@ -170,7 +186,7 @@ class _PasskeyWalletScreenState extends ConsumerState<PasskeyWalletScreen> {
                 key: const Key('passkey-add-phone-wallet'),
                 onPressed: () => context.push('/wallet/create'),
                 icon: const Icon(Icons.add),
-                label: const Text('Create a 12-word wallet to collect'),
+                label: const Text('Create a wallet with recovery words'),
               ),
             ),
           ],
@@ -243,7 +259,7 @@ class _Limits extends StatelessWidget {
             ),
             _Limit(
               Icons.sensors_outlined,
-              'Collecting and earning on this phone need a 12-word wallet. A '
+              'Collecting on this phone needs a wallet with recovery words. A '
               "passkey wallet can't do it from here.",
             ),
           ],

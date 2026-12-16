@@ -46,8 +46,32 @@ class WalletSetupService {
 
   static const keyScheme = 'ed25519-slip10';
 
-  Future<WalletCredentials> generateWallet() async {
-    final mnemonic = bip39.generateMnemonic();
+  /// How many words a new wallet gets unless the user asks for 12.
+  static const defaultWordCount = 24;
+
+  /// The lengths a new wallet can have. Import takes any valid phrase.
+  static const newWalletWordCounts = [24, 12];
+
+  /// Bytes from the platform's secure random source.
+  static Uint8List secureRandomBytes(int length) {
+    final random = Random.secure();
+    return Uint8List.fromList([
+      for (var i = 0; i < length; i++) random.nextInt(256),
+    ]);
+  }
+
+  /// A new wallet from [words] BIP-39 English words: 24 carry 256 random bits,
+  /// 12 carry 128.
+  Future<WalletCredentials> generateWallet({
+    int words = defaultWordCount,
+  }) async {
+    if (!newWalletWordCounts.contains(words)) {
+      throw ArgumentError.value(words, 'words', 'must be 24 or 12');
+    }
+    final mnemonic = bip39.generateMnemonic(
+      strength: words == 24 ? 256 : 128,
+      randomBytes: secureRandomBytes,
+    );
     final privateKey = slip10Ed25519Seed(bip39.mnemonicToSeed(mnemonic));
     final address = await chainAddressFromEd25519Seed(privateKey);
 
