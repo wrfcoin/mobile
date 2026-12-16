@@ -21,12 +21,20 @@ String hybridSuiteDisplayName(HybridPqSuite suite) => switch (suite) {
 final taggedKeyStatusProvider = FutureProvider.autoDispose<TaggedKeyStatus?>(
   retry: retryUnlessDefinite,
   (ref) async {
-    final address = await ref.watch(keyManagerProvider).getAddress();
+    final keys = ref.watch(keyManagerProvider);
+    final address = await keys.getAddress();
     if (address == null || address.trim().isEmpty) return null;
     final result = await ref
         .read(walletRepositoryProvider)
         .getTaggedKeyStatus(address);
-    return result.fold((failure) => throw failure, (status) => status);
+    final status = result.fold((failure) => throw failure, (status) => status);
+    if (status.address.toLowerCase() == address.trim().toLowerCase()) {
+      await keys.recordSigningMode(
+        address,
+        classical: status.isPristineClassical,
+      );
+    }
+    return status;
   },
 );
 

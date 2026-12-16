@@ -475,16 +475,26 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         .read(walletRepositoryProvider)
         .getTaggedKeyStatus(from);
     if (!mounted) return;
-    // Only a missing endpoint on a legacy deployment can omit status.
-    // A transient or malformed response cannot establish a signing mode.
     final status = statusResult.fold<TaggedKeyStatus?>((_) => null, (s) => s);
-    final legacyEndpoint = statusResult.fold(
-      (failure) => failure.statusCode == 404 || failure.statusCode == 501,
-      (_) => false,
-    );
-    if (!legacyEndpoint &&
-        (status == null ||
-            status.address.toLowerCase() != from.trim().toLowerCase())) {
+    final failure = statusResult.fold<Failure?>((f) => f, (_) => null);
+    final code = failure?.statusCode;
+    final legacyEndpoint = code == 404 || code == 501;
+    final transient =
+        failure is NetworkFailure ||
+        (failure is ServerFailure && code != null && code >= 500 && code < 600);
+    final fallback =
+        !legacyEndpoint &&
+        transient &&
+        await keyManager.permitsClassicalFallback(from);
+    if (!mounted) return;
+    if (status != null &&
+        status.address.toLowerCase() == from.trim().toLowerCase()) {
+      await keyManager.recordSigningMode(
+        from,
+        classical: status.isPristineClassical,
+      );
+      if (!mounted) return;
+    } else if (!legacyEndpoint && !fallback) {
       AppSnackbars.error(
         context,
         const ValidationFailure(
@@ -628,7 +638,19 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         return;
       }
 
-      if (ref.read(pendingSendProvider).blocksSend) return;
+      // An upgrade can start while the confirmation dialog is open.
+      if (fallback && !await keyManager.permitsClassicalFallback(from)) {
+        if (mounted) {
+          AppSnackbars.error(
+            context,
+            const ValidationFailure(
+              'Could not confirm the signing mode. Please try again.',
+            ),
+          );
+        }
+        return;
+      }
+      if (!mounted || ref.read(pendingSendProvider).blocksSend) return;
 
       setState(() {
         _sending = true;

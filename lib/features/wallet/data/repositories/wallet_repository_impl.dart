@@ -112,6 +112,21 @@ class WalletRepositoryImpl implements WalletRepository {
     } on StateError catch (e) {
       return Left(ServerFailure(e.message));
     } on DioException catch (e) {
+      // Classify here, before the general mapper discards timeouts and
+      // status codes. Decoding, cancellation and TLS failures stay distinct.
+      final code = e.response?.statusCode;
+      if (e.type == DioExceptionType.connectionError ||
+          e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.sendTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.transformTimeout ||
+          (e.type == DioExceptionType.badResponse &&
+              code != null &&
+              code >= 500 &&
+              code < 600 &&
+              code != 501)) {
+        return const Left(NetworkFailure('Could not read the signing mode.'));
+      }
       return Left(DioErrorMapper.map(e));
     } catch (e) {
       return Left(ServerFailure(e.toString()));

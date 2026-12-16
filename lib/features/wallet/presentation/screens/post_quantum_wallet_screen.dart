@@ -65,6 +65,8 @@ class _PostQuantumWalletScreenState
         );
       }
       if (!mounted) return;
+      await keyManager.blockClassicalFallback(address);
+      if (!mounted) return;
       // PqUpgradeNotices only calls onUpgrade after every required tick is checked.
       final receipt = await ref
           .read(walletProvider.notifier)

@@ -27,6 +27,17 @@ class TaggedKeyStatus {
   final String? keyId;
   final bool classicalDisabled;
 
+  /// A successful status can establish fallback eligibility only if it
+  /// carries no current or historical evidence of a tagged key.
+  bool get isPristineClassical =>
+      !upgraded &&
+      !classicalDisabled &&
+      generation == 0 &&
+      nextNonce == 0 &&
+      suiteTag == null &&
+      suiteName == null &&
+      keyId == null;
+
   /// Active [HybridPqSuite] when [upgraded] is true, or `null` for classical accounts.
   HybridPqSuite? get activeSuite {
     if (!upgraded && !classicalDisabled) return null;
@@ -42,9 +53,17 @@ class TaggedKeyStatus {
     final upgraded = json['upgraded'];
     final nextHeight = json['next_height'];
     final nextNonce = json['next_nonce'];
+    final generation = json['generation'];
+    final suiteTag = json['suite_tag'];
+    final suiteName = json['suite_name'];
+    final keyId = json['key_id'];
     if (active is! bool ||
         upgraded is! bool ||
         json['classical_disabled'] is! bool ||
+        generation is! int ||
+        (suiteTag != null && suiteTag is! int) ||
+        (suiteName != null && suiteName is! String) ||
+        (keyId != null && keyId is! String) ||
         nextHeight is! int ||
         nextNonce is! int) {
       throw const FormatException('Unexpected tagged-key status response');
@@ -54,13 +73,11 @@ class TaggedKeyStatus {
       nextHeight: nextHeight,
       featureActiveAtNextHeight: active,
       nextNonce: nextNonce,
-      generation: json['generation'] is int ? json['generation'] as int : 0,
+      generation: generation,
       upgraded: upgraded,
-      suiteTag: json['suite_tag'] is int ? json['suite_tag'] as int : null,
-      suiteName: json['suite_name'] is String
-          ? json['suite_name'] as String
-          : null,
-      keyId: json['key_id'] is String ? json['key_id'] as String : null,
+      suiteTag: suiteTag as int?,
+      suiteName: suiteName as String?,
+      keyId: keyId as String?,
       classicalDisabled: json['classical_disabled'] == true,
     );
   }
