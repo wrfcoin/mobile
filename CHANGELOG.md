@@ -12,6 +12,7 @@ All notable changes to `wrfcoin_mobile` are recorded here.
 
 ### Fixed
 
+- A wallet with no local signing history needs one successful status check confirming classical signing on this network before it can send during a status outage.
 - The weather card shows the observed temperature and wind from the latest observation, not the forecast's; when the observation has no reading it shows a dash instead of a forecast number. "Updated" is the observation's time, and the share card gives wind in km/h. Version 0.1.4, build 7.
 - A wallet that can't vote on a proposal now says why in plain words: it held less than 1 WRF when the proposal was created (with the block number), and it can vote on proposals created from now on while it holds 1 WRF or more. Version 0.1.3, build 6.
 - After a send, the transaction identifier in the receipt is a link: tap it to open the transaction's page on wrfcoin.com (it can take about a minute to show in a block) instead of pasting it into Explore.

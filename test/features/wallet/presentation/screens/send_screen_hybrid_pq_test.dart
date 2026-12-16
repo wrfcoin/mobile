@@ -18,6 +18,7 @@ import 'package:wrfcoin_mobile/features/wallet/domain/repositories/wallet_reposi
 import 'package:wrfcoin_mobile/features/wallet/presentation/providers/pq_signing_provider.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/providers/transactions_provider.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/providers/wallet_provider.dart';
+import 'package:wrfcoin_mobile/features/wallet/presentation/screens/post_quantum_wallet_screen.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/screens/send_screen.dart';
 import 'package:wrfcoin_mobile/services/auth/biometric_service.dart';
 import 'package:wrfcoin_mobile/services/crypto/key_manager.dart';
@@ -157,7 +158,15 @@ class _Wire implements HttpClientAdapter {
       if (statusError != null) {
         throw DioException(requestOptions: options, type: statusError!);
       }
-      if (statusCode != 200) return ResponseBody.fromString('{}', statusCode);
+      if (statusCode != 200) {
+        return ResponseBody.fromString(
+          jsonEncode(fields),
+          statusCode,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      }
       response = {
         'address': options.path.split('/')[2],
         'feature_active_at_next_height': true,
@@ -263,6 +272,75 @@ Future<void> _trySend(WidgetTester tester, _LocalStore history, _Wire wire) =>
 
 void main() {
   tearDown(AppNetwork.debugReset);
+  for (final code in [401, 403, 409]) {
+    testWidgets('HTTP $code refuses even a confirmed classical fallback', (
+      tester,
+    ) async {
+      final history = _LocalStore();
+      await _readStatus(tester, history, {});
+      history.reads = 0;
+      final wire = _Wire()..statusCode = code;
+      await _trySend(tester, history, wire);
+      expect(wire.statusReads, 1);
+      expect(history.reads, 0);
+      expect(wire.posts, isEmpty);
+      expect(
+        find.textContaining('Could not confirm the signing mode'),
+        findsOneWidget,
+      );
+    });
+  }
+
+  _Wire missingReader() => _Wire()
+    ..statusCode = 503
+    ..fields = {
+      'error': {
+        'code': 'CORE4_READER_CREDENTIAL_UNCONFIGURED',
+        'message': 'Reader is unavailable',
+      },
+    };
+
+  testWidgets('missing reader shows PQ status error without automatic retry', (
+    tester,
+  ) async {
+    final wire = missingReader();
+    final storage = _LocalStore();
+    await storage.write(key: 'wrf_address', value: _recipient);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          walletRepositoryProvider.overrideWithValue(_repository(wire)),
+          keyManagerProvider.overrideWithValue(
+            KeyManager(
+              biometric: BiometricService(client: FakeLocalAuthClient()),
+              storage: storage,
+            ),
+          ),
+          pqUpgradeOwnsStationProvider.overrideWith((_) async => null),
+        ],
+        child: const MaterialApp(home: PostQuantumWalletScreen()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(wire.statusReads, 1);
+    expect(find.text('Reader is unavailable'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(wire.statusReads, 2);
+  });
+
+  testWidgets('missing reader preserves confirmed classical send fallback', (
+    tester,
+  ) async {
+    final history = _LocalStore();
+    await _readStatus(tester, history, {});
+    final wire = missingReader();
+    await _trySend(tester, history, wire);
+    expect(wire.posts, hasLength(1));
+    expect(history.reads, greaterThan(0));
+  });
+
   for (final code in [404, 501]) {
     testWidgets('legacy HTTP $code still sends without local history', (
       tester,
