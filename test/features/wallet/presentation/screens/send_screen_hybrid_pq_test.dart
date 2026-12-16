@@ -15,6 +15,7 @@ import 'package:wrfcoin_mobile/features/wallet/data/models/tagged_key_status.dar
 import 'package:wrfcoin_mobile/features/wallet/data/models/wallet_model.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/repositories/wallet_repository_impl.dart';
 import 'package:wrfcoin_mobile/features/wallet/domain/repositories/wallet_repository.dart';
+import 'package:wrfcoin_mobile/features/wallet/presentation/providers/pq_signing_provider.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/providers/transactions_provider.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/providers/wallet_provider.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/screens/send_screen.dart';
@@ -56,12 +57,13 @@ Future<String> _pumpSendScreen(
   WidgetTester tester,
   WalletRepository repository, {
   required String amount,
+  KeyValueStorage? history,
   bool storeMnemonic = true,
   bool expectHybridDialog = false,
   String? expectedDialogSuite,
 }) async {
   final derived = await WalletSetupService().importFromMnemonic(_mnemonic);
-  final storage = InMemoryKeyValueStorage();
+  final storage = history ?? InMemoryKeyValueStorage();
   await storage.write(key: 'wrf_address', value: derived.address);
   await storage.write(key: 'wrf_private_key', value: derived.privateKey);
   if (storeMnemonic) {
@@ -136,6 +138,9 @@ Future<String> _pumpSendScreen(
 class _Wire implements HttpClientAdapter {
   final posts = <List<int>>[];
   int statusReads = 0;
+  int statusCode = 200;
+  DioExceptionType? statusError;
+  Map<String, Object> fields = {};
 
   @override
   void close({bool force = false}) {}
@@ -149,6 +154,10 @@ class _Wire implements HttpClientAdapter {
     Object response;
     if (options.method == 'GET' && options.path.endsWith('/tagged-key')) {
       statusReads++;
+      if (statusError != null) {
+        throw DioException(requestOptions: options, type: statusError!);
+      }
+      if (statusCode != 200) return ResponseBody.fromString('{}', statusCode);
       response = {
         'address': options.path.split('/')[2],
         'feature_active_at_next_height': true,
@@ -156,6 +165,8 @@ class _Wire implements HttpClientAdapter {
         'classical_disabled': false,
         'next_height': 100,
         'next_nonce': 0,
+        'generation': 0,
+        ...fields,
       };
     } else if (options.method == 'GET' && options.path.endsWith('/nonce')) {
       response = {
@@ -194,8 +205,188 @@ Future<String> _keyId(HybridPqSuite suite) async {
   }
 }
 
+// Recreate providers between the live status read and send to require
+// persistent, wallet-specific evidence across app restarts.
+class _LocalStore extends InMemoryKeyValueStorage {
+  int reads = 0;
+  String? fault;
+  @override
+  Future<String?> read({required String key}) async {
+    if (!key.startsWith('wrf_signing_v1:')) return super.read(key: key);
+    reads++;
+    if (fault == 'unreadable') throw StateError('storage unavailable');
+    if (fault == 'corrupt') return 'invalid';
+    return super.read(key: key);
+  }
+}
+
+WalletRepository _repository(_Wire wire) => WalletRepositoryImpl(
+  WalletRemoteDataSource(Dio()..httpClientAdapter = wire),
+);
+
+Future<void> _readStatus(
+  WidgetTester tester,
+  _LocalStore history,
+  Map<String, Object> fields, {
+  bool anotherWallet = false,
+}) async {
+  final wallet = await WalletSetupService().importFromMnemonic(_mnemonic);
+  await history.write(
+    key: 'wrf_address',
+    value: anotherWallet ? _recipient : wallet.address,
+  );
+  final scope = ProviderContainer(
+    overrides: [
+      keyManagerProvider.overrideWithValue(
+        KeyManager(
+          biometric: BiometricService(client: FakeLocalAuthClient()),
+          storage: history,
+        ),
+      ),
+      walletRepositoryProvider.overrideWithValue(
+        _repository(_Wire()..fields = fields),
+      ),
+    ],
+  );
+  try {
+    final status = await tester.runAsync(
+      () => scope.read(taggedKeyStatusProvider.future),
+    );
+    expect(status, isNotNull);
+  } finally {
+    scope.dispose();
+  }
+}
+
+Future<void> _trySend(WidgetTester tester, _LocalStore history, _Wire wire) =>
+    _pumpSendScreen(tester, _repository(wire), amount: '1.5', history: history);
+
 void main() {
   tearDown(AppNetwork.debugReset);
+  for (final code in [404, 501]) {
+    testWidgets('legacy HTTP $code still sends without local history', (
+      tester,
+    ) async {
+      final wire = _Wire()..statusCode = code;
+      await _pumpSendScreen(tester, _repository(wire), amount: '1.5');
+      expect(wire.posts, hasLength(1));
+    });
+  }
+
+  testWidgets('corrupt response never uses a prior classical confirmation', (
+    tester,
+  ) async {
+    final history = _LocalStore();
+    await _readStatus(tester, history, {});
+    final wire = _Wire()..fields = {'suite_tag': 'unknown'};
+    await _trySend(tester, history, wire);
+    expect(wire.posts, isEmpty);
+    expect(
+      find.textContaining('Could not confirm the signing mode'),
+      findsOneWidget,
+    );
+  });
+
+  for (final network in WrfNetwork.values) {
+    testWidgets(
+      'transient status failure preserves classical golden bytes on ${network.name}',
+      (tester) async {
+        AppNetwork.debugOverride(signingNetworks, saved: network.name);
+        final history = _LocalStore();
+        await _readStatus(tester, history, {});
+        final wire = _Wire()..statusCode = 503;
+        await _trySend(tester, history, wire);
+        expect(wire.statusReads, 1);
+        expect(
+          wire.posts.single,
+          orderedEquals(
+            File('test/fixtures/ed25519-send-${network.name}.json')
+                .readAsBytesSync(),
+          ),
+        );
+      },
+    );
+  }
+
+  for (final error in [
+    DioExceptionType.connectionError,
+    DioExceptionType.connectionTimeout,
+    DioExceptionType.receiveTimeout,
+    DioExceptionType.sendTimeout,
+    DioExceptionType.transformTimeout,
+  ]) {
+    testWidgets('confirmed classical send survives $error', (tester) async {
+      final history = _LocalStore();
+      await _readStatus(tester, history, {});
+      final wire = _Wire()..statusError = error;
+      await _trySend(tester, history, wire);
+      expect(wire.posts, hasLength(1));
+    });
+  }
+
+  for (final entry in <String, Object>{
+    'upgraded': true,
+    'classical_disabled': true,
+    'suite_tag': 16,
+    'suite_name': 'HybridEd25519MlDsa65',
+    'key_id': 'aa' * 32,
+    'generation': 1,
+  }.entries) {
+    testWidgets(
+      'local ${entry.key} prevents transient fallback even after a stale classical read',
+      (tester) async {
+        final history = _LocalStore();
+        await _readStatus(tester, history, {});
+        await _readStatus(tester, history, {entry.key: entry.value});
+        await _readStatus(tester, history, {});
+        history.reads = 0;
+        final wire = _Wire()..statusCode = 502;
+        await _trySend(tester, history, wire);
+        expect(wire.posts, isEmpty);
+        expect(history.reads, greaterThan(0));
+        expect(
+          find.textContaining('Could not confirm the signing mode'),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+
+  for (final mode in [
+    'missing',
+    'corrupt',
+    'unreadable',
+    'other chain',
+    'other address',
+  ]) {
+    testWidgets('unknown local history ($mode) refuses a transient fallback', (
+      tester,
+    ) async {
+      final history = _LocalStore();
+      if (mode != 'missing') {
+        await _readStatus(
+          tester,
+          history,
+          {},
+          anotherWallet: mode == 'other address',
+        );
+      }
+      if (mode == 'other chain') {
+        AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+      }
+      history.fault = mode;
+      history.reads = 0;
+      final wire = _Wire()..statusError = DioExceptionType.receiveTimeout;
+      await _trySend(tester, history, wire);
+      expect(wire.posts, isEmpty);
+      expect(history.reads, greaterThan(0));
+      expect(
+        find.textContaining('Could not confirm the signing mode'),
+        findsOneWidget,
+      );
+    });
+  }
+
   // Independently generated from the public BIP39 test vector with Python
   // hashlib + cryptography Ed25519, and checked against pre-PQ main.
   for (final network in WrfNetwork.values) {
