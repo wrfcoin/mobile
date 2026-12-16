@@ -3,11 +3,14 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wrfcoin_mobile/core/errors/failures.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/datasources/wallet_remote_datasource.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/repositories/wallet_repository_impl.dart';
 import 'package:wrfcoin_mobile/services/crypto/pq_hybrid.dart';
 import 'package:wrfcoin_mobile/services/crypto/signed_transfer.dart';
 import 'package:wrfcoin_mobile/services/crypto/transparent_transfer_authorization.dart';
+
+import '../../../test_helpers/signing_networks.dart';
 
 class _RepoPqDio {
   final List<RequestOptions> requests = <RequestOptions>[];
@@ -119,10 +122,10 @@ void main() {
   const domain = TransferSigningDomain(chainId: '111', networkId: 'mainnet');
 
   test('WalletRepositoryImpl relays tagged-key status, upgrade, and verifiable hybrid PQ transfers', () async {
+    AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+    addTearDown(AppNetwork.debugReset);
     final server = _RepoPqDio();
-    final repo = WalletRepositoryImpl(
-      WalletRemoteDataSource(server.dio(), signingDomain: domain),
-    );
+    final repo = WalletRepositoryImpl(WalletRemoteDataSource(server.dio()));
     final account = await HybridPqAccount.deriveFromMnemonic(mnemonic);
     try {
       final statusRes = await repo.getTaggedKeyStatus(account.classicalAddress);

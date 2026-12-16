@@ -138,9 +138,14 @@ void main() {
       await _tapVisible(tester, find.byKey(PqUpgradeNotices.nodeBondTickKey));
       expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
 
-      await _tapVisible(tester, button);
+      // Two taps before the first biometric read completes must submit once.
+      final upgrade = tester.widget<FilledButton>(button).onPressed!;
+      upgrade();
+      upgrade();
+      await tester.pumpAndSettle();
 
       expect(repo.taggedKeyUpgradeCalls, 1);
+      expect(button, findsNothing);
       expect(repo.lastUpgradeStationAck, isTrue);
       expect(repo.lastUpgradeAllowlistAck, isTrue);
       expect(repo.lastUpgradeNodeBondAck, isTrue);

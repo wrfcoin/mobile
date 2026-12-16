@@ -30,37 +30,31 @@ class _PostQuantumWalletScreenState
   String? _submittedHash;
 
   Future<void> _upgrade(TaggedKeyStatus status) async {
-    if (_upgrading) return;
-    final keyManager = ref.read(keyManagerProvider);
-    if (!await keyManager.canSignTransactions()) {
-      if (mounted) {
-        AppSnackbars.error(
-          context,
-          const ValidationFailure(
-            'This legacy wallet is receive-only. Import its recovery phrase before upgrading.',
-          ),
-        );
-      }
-      return;
-    }
-
-    final address = await keyManager.getAddress();
-    if (address == null || address.trim().isEmpty) return;
-
-    final mnemonic = await keyManager.getMnemonic();
-    if (mnemonic == null || mnemonic.trim().isEmpty) {
-      if (mounted) {
-        AppSnackbars.error(
-          context,
-          const AuthFailure('Authentication required to upgrade'),
-        );
-      }
-      return;
-    }
-
-    HybridPqAccount? account;
+    if (_upgrading || _submittedHash != null) return;
     setState(() => _upgrading = true);
+    HybridPqAccount? account;
     try {
+      final keyManager = ref.read(keyManagerProvider);
+      if (!await keyManager.canSignTransactions()) {
+        throw const ValidationFailure(
+          'This legacy wallet is receive-only. Import its recovery phrase before upgrading.',
+        );
+      }
+      if (!mounted) return;
+      final address = await keyManager.getAddress();
+      if (address == null ||
+          address.trim().isEmpty ||
+          address.trim().toLowerCase() != status.address.toLowerCase()) {
+        throw const ValidationFailure(
+          'Wallet changed. Review the upgrade again.',
+        );
+      }
+      if (!mounted) return;
+      final mnemonic = await keyManager.getMnemonic();
+      if (!mounted) return;
+      if (mnemonic == null || mnemonic.trim().isEmpty) {
+        throw const AuthFailure('Authentication required to upgrade');
+      }
       account = await HybridPqAccount.deriveFromMnemonic(
         mnemonic,
         suite: HybridPqSuite.hybridEd25519MlDsa65,
@@ -70,6 +64,7 @@ class _PostQuantumWalletScreenState
           'Recovery phrase does not match this wallet address.',
         );
       }
+      if (!mounted) return;
       // PqUpgradeNotices only calls onUpgrade after every required tick is checked.
       final receipt = await ref
           .read(walletProvider.notifier)
@@ -90,7 +85,9 @@ class _PostQuantumWalletScreenState
       if (mounted) {
         AppSnackbars.error(
           context,
-          e is Failure ? e : ServerFailure(e.toString()),
+          e is Failure
+              ? e
+              : const ServerFailure('Unable to upgrade this wallet.'),
         );
       }
     } finally {
@@ -169,20 +166,28 @@ class _PostQuantumWalletScreenState
                       ),
                       const SizedBox(height: 16),
                     ],
-                    if (status.upgraded)
+                    if ((status.upgraded || status.classicalDisabled) &&
+                        status.activeSuite == null)
+                      const SafetyNotice(
+                        title: 'Update required',
+                        body: 'This app does not support the registered signing mode.',
+                        tone: SafetyTone.caution,
+                      )
+                    else if (status.upgraded || status.classicalDisabled)
                       const SafetyNotice(
                         key: Key('pq-upgraded-notice'),
                         title: 'Post-quantum hybrid signing is active',
                         body: 'Classical Ed25519-only spends are permanently disabled for this account. Every transfer from this phone signs with both Ed25519 and ML-DSA.',
                       )
-                    else if (!status.featureActiveAtNextHeight)
+                    else if (_submittedHash == null &&
+                        !status.featureActiveAtNextHeight)
                       SafetyNotice(
                         key: const Key('pq-inactive-notice'),
                         title: 'Not active on this network yet',
                         body:
                             'Post-quantum account upgrades are not active at block height ${status.nextHeight} yet. Your wallet continues using classical Ed25519 signing until upgrades activate.',
                       )
-                    else
+                    else if (_submittedHash == null)
                       PqUpgradeNotices(
                         ownsStation: ownsStation,
                         busy: _upgrading,
@@ -207,8 +212,10 @@ class _StatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activeSuite = status.activeSuite;
-    final modeText = status.upgraded
-        ? 'Hybrid post-quantum (${activeSuite != null ? hybridSuiteDisplayName(activeSuite) : (status.suiteName ?? 'Ed25519 + ML-DSA-65')})'
+    final modeText = activeSuite != null
+        ? 'Hybrid post-quantum (${hybridSuiteDisplayName(activeSuite)})'
+        : status.upgraded || status.classicalDisabled
+        ? 'Unsupported signing mode'
         : 'Classical Ed25519';
 
     return Card(
@@ -225,9 +232,9 @@ class _StatusCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(modeText, style: Theme.of(context).textTheme.bodyLarge),
             const SizedBox(height: 8),
-            Text('Account: ${status.address}'),
+            Text('Account: ${KeyManager.maskAddress(status.address)}'),
             if (status.keyId != null && status.keyId!.isNotEmpty)
-              Text('Key ID: ${status.keyId}'),
+              Text('Key ID: ${KeyManager.maskAddress(status.keyId!)}'),
             if (status.upgraded) Text('Generation: ${status.generation}'),
           ],
         ),

@@ -466,28 +466,49 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final from = await keyManager.getAddress();
-    if (from == null) return;
+    if (!mounted || from == null) return;
 
     // Check whether this account is upgraded to hybrid PQ signing before
     // prompting biometrics, so upgraded wallets unlock the recovery phrase
     // once and non-upgraded wallets stay on the exact Ed25519 path.
-    TaggedKeyStatus? pqStatus;
     final statusResult = await ref
         .read(walletRepositoryProvider)
         .getTaggedKeyStatus(from);
-    statusResult.fold((_) {}, (status) => pqStatus = status);
     if (!mounted) return;
-
-    final useHybridPq =
-        pqStatus != null && (pqStatus!.upgraded || pqStatus!.classicalDisabled);
+    // Only a missing endpoint on a legacy deployment can omit status.
+    // A transient or malformed response cannot establish a signing mode.
+    final status = statusResult.fold<TaggedKeyStatus?>((_) => null, (s) => s);
+    final legacyEndpoint = statusResult.fold(
+      (failure) => failure.statusCode == 404 || failure.statusCode == 501,
+      (_) => false,
+    );
+    if (!legacyEndpoint &&
+        (status == null ||
+            status.address.toLowerCase() != from.trim().toLowerCase())) {
+      AppSnackbars.error(
+        context,
+        const ValidationFailure(
+          'Could not confirm the signing mode. Please try again.',
+        ),
+      );
+      return;
+    }
 
     Ed25519TransferSigner? signer;
     HybridPqAccount? hybridAccount;
     String? signingModeLabel;
     try {
-      if (useHybridPq) {
-        final suite =
-            pqStatus!.activeSuite ?? HybridPqSuite.hybridEd25519MlDsa65;
+      if (status != null && (status.upgraded || status.classicalDisabled)) {
+        final suite = status.activeSuite;
+        if (suite == null) {
+          AppSnackbars.error(
+            context,
+            const ValidationFailure(
+              'Unsupported signing mode. Update the app before sending.',
+            ),
+          );
+          return;
+        }
         final mnemonic = await keyManager.getMnemonic();
         if (mnemonic == null || mnemonic.trim().isEmpty) {
           if (mounted) {
@@ -527,6 +548,17 @@ class _SendScreenState extends ConsumerState<SendScreen> {
           }
           return;
         }
+        if (pqBytesToHex(hybridAccount.keyId) != status.keyId?.toLowerCase()) {
+          if (mounted) {
+            AppSnackbars.error(
+              context,
+              const ValidationFailure(
+                'The recovered signing key does not match the registered key.',
+              ),
+            );
+          }
+          return;
+        }
         signingModeLabel =
             'Post-quantum hybrid (${hybridSuiteDisplayName(suite)})';
       } else {
@@ -554,6 +586,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         }
       }
 
+      if (!mounted) return;
       final isSocial = await sponsoredSendEnabled(
         () => ref.read(socialWalletProvider.future),
       );
