@@ -122,7 +122,20 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
         await m.createTable(collectionRuns);
       }
       if (from < 6) {
-        await m.addColumn(sensorReadings, sensorReadings.network);
+        // Drift records user_version after onUpgrade. SQLite may already
+        // have committed the column when an interrupted upgrade is retried.
+        final network = await customSelect(
+          "SELECT * FROM pragma_table_info('sensor_readings') "
+          "WHERE name = 'network' COLLATE NOCASE",
+        ).getSingleOrNull();
+        if (network == null) {
+          await m.addColumn(sensorReadings, sensorReadings.network);
+        } else if (network.read<String>('type').toUpperCase() != 'TEXT' ||
+            network.read<int>('notnull') != 0 ||
+            network.data['dflt_value'] != null ||
+            network.read<int>('pk') != 0) {
+          throw StateError('Unexpected schema for sensor_readings.network');
+        }
       }
     },
   );
@@ -224,8 +237,7 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
               expression: row.locationAt,
               mode: OrderingMode.desc,
             ),
-            (row) =>
-                OrderingTerm(expression: row.id, mode: OrderingMode.desc),
+            (row) => OrderingTerm(expression: row.id, mode: OrderingMode.desc),
           ])
           ..limit(1))
         .getSingleOrNull();
@@ -283,8 +295,7 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
   /// All samples queued for the active network precede the activation confirmation, even when a
   /// device clock has put their timestamps in the future.
   Future<int> dropUnactivatedReadingsWithNotice() => _dropReadingsWithNotice(
-    () =>
-        (delete(sensorReadings)..where(_queued)).go(),
+    () => (delete(sensorReadings)..where(_queued)).go(),
   );
 
   Future<int> _dropReadingsWithNotice(
