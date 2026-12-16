@@ -300,10 +300,11 @@ void main() {
       },
     };
 
-  testWidgets('missing reader shows PQ status error without automatic retry', (
-    tester,
+  Future<void> expectManualRetry(
+    WidgetTester tester,
+    _Wire wire,
+    String message,
   ) async {
-    final wire = missingReader();
     final storage = _LocalStore();
     await storage.write(key: 'wrf_address', value: _recipient);
     await tester.pumpWidget(
@@ -324,10 +325,50 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(wire.statusReads, 1);
-    expect(find.text('Reader is unavailable'), findsOneWidget);
+    expect(find.byKey(const Key('pq-status-error')), findsOneWidget);
+    expect(find.text(message), findsOneWidget);
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(wire.statusReads, 2);
+  }
+
+  for (final code in [401, 403, 409]) {
+    testWidgets('PQ status HTTP $code waits for manual Retry', (tester) async {
+      final wire = _Wire()
+        ..statusCode = code
+        ..fields = {'message': 'Status refused ($code)'};
+      await expectManualRetry(
+        tester,
+        wire,
+        code == 401
+            ? 'Not signed in. Tap Sign in to continue.'
+            : 'Status refused ($code)',
+      );
+    });
+  }
+
+  testWidgets('missing reader shows PQ status error without automatic retry', (
+    tester,
+  ) async {
+    await expectManualRetry(tester, missingReader(), 'Reader is unavailable');
+  });
+
+  testWidgets('mapped 503 permits a confirmed classical send', (tester) async {
+    final history = _LocalStore();
+    await _readStatus(tester, history, {});
+    // Isolate the send decision from the HTTP mapper. Older repositories
+    // returned NetworkFailure here, which also allowed a confirmed send.
+    final repo = FakeWalletRepository(
+      taggedKeyStatusResult: const Left(
+        NotAvailableFailure('Status unavailable', statusCode: 503),
+      ),
+      sendTransactionResult: Right({'hash': 'd' * 64, 'status': 'submitted'}),
+    );
+    await _pumpSendScreen(tester, repo, amount: '1', history: history);
+    expect(repo.taggedKeyStatusReads, 1);
+    expect(repo.sendCalls, 1);
+    expect(repo.hybridSendCalls, 0);
+    expect(find.text('Submission receipt'), findsOneWidget);
   });
 
   testWidgets('missing reader preserves confirmed classical send fallback', (
