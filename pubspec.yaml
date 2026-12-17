@@ -28,7 +28,7 @@ dependencies:
   cryptography: ^2.7.0
   bip39: ^1.0.6
   pointycastle: ^3.9.1
-  purepq: 1.3.0
+  purepq: 1.1.2
   web3dart: ^2.7.3
 
   # Local storage
@@ -93,7 +93,7 @@ dev_dependencies:
   # tests since 3.x) track the transitive pin from drift explicitly.
   sqlite3: ^3.9.3
   # Codegen
-  freezed: ^4.0.3
+  freezed: ^4.0.1
   json_serializable: 6.15.2
   build_runner: ^2.16.1
   riverpod_generator: 4.0.10
