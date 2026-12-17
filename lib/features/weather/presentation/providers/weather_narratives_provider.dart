@@ -68,7 +68,7 @@ class WeatherNarrativesState {
 /// Analyzes sensor reading history and produces weather narratives.
 ///
 /// Detection logic:
-/// - **Personal records**: all-time highs/lows for temp, humidity, pressure
+/// - **Personal records**: window highs/lows for temp, humidity, pressure
 /// - **Streaks**: consecutive days with readings
 /// - **Events**: rapid pressure drop (>6 hPa in 3h), heat waves (3+ days
 ///   above threshold), cold snaps, first/last frost detection
@@ -144,7 +144,7 @@ class WeatherNarrativesNotifier extends Notifier<WeatherNarrativesState> {
 
   // -- Detection algorithms --
 
-  /// Detect all-time personal records for each metric.
+  /// Detect records in the current observation window for each metric.
   static List<WeatherNarrative> _detectRecords(
     List<SensorSnapshot> history,
     WeatherNarrativeProvenance provenance,
@@ -192,12 +192,16 @@ class WeatherNarrativesNotifier extends Notifier<WeatherNarrativesState> {
       }
     }
 
+    final count = provenance.observationCount;
+    final window = count == 1
+        ? 'Only one reading available.'
+        : 'Based on the latest $count readings.';
     if (maxTempDate != null) {
       narratives.add(
         WeatherNarrative(
           type: NarrativeType.record,
           title: 'Hottest recorded: ${maxTemp.toStringAsFixed(1)}°C',
-          description: 'Your persisted sensor history contains this all-time high temperature.',
+          description: window,
           date: maxTempDate,
           value: maxTemp,
           icon: Icons.local_fire_department,
@@ -211,8 +215,7 @@ class WeatherNarrativesNotifier extends Notifier<WeatherNarrativesState> {
         WeatherNarrative(
           type: NarrativeType.record,
           title: 'Coldest recorded: ${minTemp.toStringAsFixed(1)}°C',
-          description:
-              'Your station recorded its all-time low temperature. Bundle up!',
+          description: window,
           date: minTempDate,
           value: minTemp,
           icon: Icons.ac_unit,
@@ -226,8 +229,7 @@ class WeatherNarrativesNotifier extends Notifier<WeatherNarrativesState> {
         WeatherNarrative(
           type: NarrativeType.record,
           title: 'Highest pressure: ${maxPressure.toStringAsFixed(1)} hPa',
-          description:
-              'A strong high-pressure system was detected. Clear skies ahead!',
+          description: window,
           date: maxPressureDate,
           value: maxPressure,
           icon: Icons.compress,
@@ -241,7 +243,7 @@ class WeatherNarrativesNotifier extends Notifier<WeatherNarrativesState> {
         WeatherNarrative(
           type: NarrativeType.record,
           title: 'Lowest pressure: ${minPressure.toStringAsFixed(1)} hPa',
-          description: 'A deep low-pressure system passed through your area.',
+          description: window,
           date: minPressureDate,
           value: minPressure,
           icon: Icons.expand,
@@ -255,7 +257,7 @@ class WeatherNarrativesNotifier extends Notifier<WeatherNarrativesState> {
         WeatherNarrative(
           type: NarrativeType.record,
           title: 'Peak humidity: $maxHumidity%',
-          description: 'Your station recorded its highest humidity level.',
+          description: window,
           date: maxHumidityDate,
           value: maxHumidity.toDouble(),
           icon: Icons.water,
@@ -269,7 +271,7 @@ class WeatherNarrativesNotifier extends Notifier<WeatherNarrativesState> {
         WeatherNarrative(
           type: NarrativeType.record,
           title: 'Driest recorded: $minHumidity%',
-          description: 'Your station recorded its lowest humidity level.',
+          description: window,
           date: minHumidityDate,
           value: minHumidity.toDouble(),
           icon: Icons.dry,
