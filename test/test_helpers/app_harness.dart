@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wrfcoin_mobile/app.dart';
 import 'package:wrfcoin_mobile/core/feature_flags/feature_flags.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/core/preferences/app_preferences.dart';
 import 'package:wrfcoin_mobile/features/challenges/data/repositories/challenge_repository.dart';
 import 'package:wrfcoin_mobile/features/collector/data/models/sensor_reading_model.dart';
@@ -113,9 +114,12 @@ Future<Widget> buildTestApp({
     // Automatic callers never start a wallet login (mobile#320), so only a
     // stored session shows the loaded wallet tab. Without one the wallet
     // tab says "Not signed in" and every other tab works as usual.
-    await keyStorage.write(key: 'wrf_jwt', value: 'jwt-test-session');
     await keyStorage.write(
-      key: 'wrf_jwt_expires_at',
+      key: AppNetwork.scopedKey('wrf_jwt'),
+      value: 'jwt-test-session',
+    );
+    await keyStorage.write(
+      key: AppNetwork.scopedKey('wrf_jwt_expires_at'),
       value: DateTime.utc(2100).millisecondsSinceEpoch.toString(),
     );
   }
