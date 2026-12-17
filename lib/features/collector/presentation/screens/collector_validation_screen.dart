@@ -17,33 +17,71 @@ class CollectorValidationScreen extends ConsumerStatefulWidget {
 
 class _CollectorValidationScreenState
     extends ConsumerState<CollectorValidationScreen> {
-  late Future<List<CollectorValidationEvent>> _eventsFuture;
-  late Future<(List<SensorReading>, List<CollectionRun>)> _historyFuture;
+  late Future<List<SensorReading>> _readings;
+  late Future<List<CollectionRun>> _runs;
+  late Future<List<CollectorValidationEvent>> _events;
 
   @override
   void initState() {
     super.initState();
-    _eventsFuture = _loadEvents();
-    _historyFuture = _loadHistory();
+    _load();
   }
 
-  Future<(List<SensorReading>, List<CollectionRun>)> _loadHistory() async {
-    final store = ref.read(collectorRepositoryProvider).db;
-    return (
-      await store.getRecentReadings(limit: 20),
-      await store.getCollectionRuns(limit: 40),
+  Future<void> _load() async {
+    // Read independently so a broken table never hides the other history.
+    _readings = Future.sync(
+      () =>
+          ref.read(collectorRepositoryProvider).db.getRecentReadings(limit: 20),
     );
+    _runs = Future.sync(
+      () =>
+          ref.read(collectorRepositoryProvider).db.getCollectionRuns(limit: 40),
+    );
+    _events = Future.sync(
+      () => ref.read(collectorPreferencesProvider).loadValidationEvents(),
+    );
+    try {
+      await Future.wait<Object>([_readings, _runs, _events]);
+    } catch (_) {
+      // Each FutureBuilder displays its own error. Never expose raw database errors.
+    }
   }
 
-  Future<List<CollectorValidationEvent>> _loadEvents() {
-    return ref.read(collectorPreferencesProvider).loadValidationEvents();
+  Future<void> _refresh() {
+    if (!mounted) return Future.value();
+    final loading = _load();
+    setState(() {});
+    return loading;
   }
 
-  Future<void> _refresh() async {
-    setState(() {
-      _eventsFuture = _loadEvents();
-      _historyFuture = _loadHistory();
-    });
+  Widget _section<T>(
+    Future<List<T>> future,
+    String label,
+    Widget Function(List<T>) content,
+  ) {
+    return FutureBuilder<List<T>>(
+      future: future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return Padding(
+            padding: const EdgeInsets.all(16),
+            child: LinearProgressIndicator(semanticsLabel: 'Loading $label'),
+          );
+        }
+        if (snapshot.hasError) {
+          return Card(
+            child: ListTile(
+              title: Text('Could not load $label.'),
+              trailing: TextButton(
+                onPressed: _refresh,
+                child: const Text('Retry'),
+              ),
+            ),
+          );
+        }
+        return content(snapshot.requireData);
+      },
+    );
   }
 
   Future<void> _runCollectNow() async {
@@ -86,49 +124,45 @@ class _CollectorValidationScreenState
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            FutureBuilder<(List<SensorReading>, List<CollectionRun>)>(
-              future: _historyFuture,
-              builder: (context, snapshot) {
-                final (readings, runs) =
-                    snapshot.data ?? (const <SensorReading>[], const <CollectionRun>[]);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _HistoryCard(
-                      title: 'Recent readings',
-                      empty: 'No readings saved.',
-                      rows: [
-                        for (final reading in readings)
-                          (
-                            _formatDateTime(reading.timestamp),
-                            [
-                              reading.source ?? 'from before sources',
-                              if (reading.locationSource != null)
-                                '${reading.locationSource} location',
-                              reading.synced ? 'uploaded' : 'waiting',
-                            ].join(', '),
-                          ),
-                      ],
+            _section(
+              _readings,
+              'recent readings',
+              (readings) => _HistoryCard(
+                title: 'Recent readings',
+                empty: 'No readings saved.',
+                rows: [
+                  for (final reading in readings)
+                    (
+                      _formatDateTime(reading.timestamp),
+                      [
+                        reading.source ?? 'from before sources',
+                        if (reading.locationSource != null)
+                          '${reading.locationSource} location',
+                        reading.synced ? 'uploaded' : 'waiting',
+                      ].join(', '),
                     ),
-                    const SizedBox(height: 12),
-                    _HistoryCard(
-                      title: 'Recent runs',
-                      empty: 'No runs recorded.',
-                      rows: [
-                        for (final run in runs)
-                          (
-                            _formatDateTime(run.startedAt),
-                            '${run.kind}: ${run.outcome}'
-                                '${run.acceptedCount > 0 ? ' (${run.acceptedCount})' : ''}'
-                                '${run.detail == null ? '' : ' (${run.detail})'}',
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                );
-              },
+                ],
+              ),
             ),
+            const SizedBox(height: 12),
+            _section(
+              _runs,
+              'recent runs',
+              (runs) => _HistoryCard(
+                title: 'Recent runs',
+                empty: 'No runs recorded.',
+                rows: [
+                  for (final run in runs)
+                    (
+                      _formatDateTime(run.startedAt),
+                      '${run.kind}: ${run.outcome}'
+                          '${run.acceptedCount > 0 ? ' (${run.acceptedCount})' : ''}'
+                          '${run.detail == null ? '' : ' (${run.detail})'}',
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -221,55 +255,42 @@ class _CollectorValidationScreenState
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 12),
-            FutureBuilder<List<CollectorValidationEvent>>(
-              future: _eventsFuture,
-              builder: (context, snapshot) {
-                if (!snapshot.hasData) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: CircularProgressIndicator(),
+            _section(_events, 'the validation log', (events) {
+              if (events.isEmpty) {
+                return const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'No validation events recorded yet. Run a collect or sync cycle on-device to populate this log.',
+                      style: TextStyle(color: AppColors.textSecondary),
                     ),
-                  );
-                }
+                  ),
+                );
+              }
 
-                final events = snapshot.data!;
-                if (events.isEmpty) {
-                  return const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text(
-                        'No validation events recorded yet. Run a collect or sync cycle on-device to populate this log.',
-                        style: TextStyle(color: AppColors.textSecondary),
-                      ),
-                    ),
-                  );
-                }
-
-                return Column(
-                  children: events
-                      .map(
-                        (event) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Card(
-                            child: ListTile(
-                              title: Text(event.code),
-                              subtitle: Text(event.message),
-                              trailing: Text(
-                                _formatDateTime(event.timestamp),
-                                style: const TextStyle(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 12,
-                                ),
+              return Column(
+                children: events
+                    .map(
+                      (event) => Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Card(
+                          child: ListTile(
+                            title: Text(event.code),
+                            subtitle: Text(event.message),
+                            trailing: Text(
+                              _formatDateTime(event.timestamp),
+                              style: const TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 12,
                               ),
                             ),
                           ),
                         ),
-                      )
-                      .toList(growable: false),
-                );
-              },
-            ),
+                      ),
+                    )
+                    .toList(growable: false),
+              );
+            }),
           ],
         ),
       ),
