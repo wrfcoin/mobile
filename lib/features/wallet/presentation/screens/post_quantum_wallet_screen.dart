@@ -7,6 +7,7 @@ import '../../../../core/widgets/app_snackbars.dart';
 import '../../../../services/crypto/key_manager.dart';
 import '../../../../services/crypto/pq_hybrid.dart';
 import '../../data/models/tagged_key_status.dart';
+import '../../domain/pq_upgrade_notice.dart';
 import '../providers/pq_signing_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../widgets/pq_upgrade_notices.dart';
@@ -34,6 +35,15 @@ class _PostQuantumWalletScreenState
     setState(() => _upgrading = true);
     HybridPqAccount? account;
     try {
+      // The upgrade cannot be undone, so ask again now: a station may have been
+      // added since this screen opened.
+      final owns = await ref.refresh(pqUpgradeOwnsStationProvider.future);
+      if (!mounted) return;
+      if (owns != false) {
+        throw const ValidationFailure(
+          'Nothing was sent. The upgrade waits for station owners.',
+        );
+      }
       final keyManager = ref.read(keyManagerProvider);
       if (!await keyManager.canSignTransactions()) {
         throw const ValidationFailure(
@@ -67,7 +77,8 @@ class _PostQuantumWalletScreenState
       if (!mounted) return;
       await keyManager.blockClassicalFallback(address);
       if (!mounted) return;
-      // PqUpgradeNotices only calls onUpgrade after every required tick is checked.
+      // PqUpgradeNotices only calls onUpgrade for an account with no station,
+      // after every required tick, and the station check above just passed.
       final receipt = await ref
           .read(walletProvider.notifier)
           .submitTaggedKeyUpgrade(
@@ -179,7 +190,7 @@ class _PostQuantumWalletScreenState
                       const SafetyNotice(
                         key: Key('pq-upgraded-notice'),
                         title: 'Post-quantum hybrid signing is active',
-                        body: 'Classical Ed25519-only spends are permanently disabled for this account. Every transfer from this phone signs with both Ed25519 and ML-DSA.',
+                        body: 'Classical Ed25519-only spends are permanently disabled for this account. Every transfer from this phone signs with both Ed25519 and ML-DSA. Both keys come from your one recovery phrase, so keep it safe.',
                       )
                     else if (_submittedHash == null &&
                         !status.featureActiveAtNextHeight)
@@ -189,9 +200,19 @@ class _PostQuantumWalletScreenState
                         body:
                             'Post-quantum account upgrades are not active at block height ${status.nextHeight} yet. Your wallet continues using classical Ed25519 signing until upgrades activate.',
                       )
+                    else if (_submittedHash == null &&
+                        ownsStationAsync.isLoading &&
+                        !_upgrading)
+                      const SafetyNotice(
+                        key: Key('pq-station-checking'),
+                        title: 'One moment',
+                        body: pqUpgradeStationCheckingNotice,
+                      )
                     else if (_submittedHash == null)
                       PqUpgradeNotices(
                         ownsStation: ownsStation,
+                        onCheckAgain: () =>
+                            ref.invalidate(pqUpgradeOwnsStationProvider),
                         busy: _upgrading,
                         onUpgrade: () => _upgrade(status),
                       ),

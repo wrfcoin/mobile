@@ -286,11 +286,9 @@ class WalletRemoteDataSource {
   /// Submits a dual-authorized `TransactionType::TaggedKeyUpgrade` payload
   /// upgrading a classical Ed25519 account to [account]'s hybrid PQ key.
   ///
-  /// [stationOwnerAcknowledged] must be true: the calling screen showed
-  /// [pqUpgradeStationNotice] (and, for an account that owns a station,
-  /// [pqUpgradeStationOwnerNotice] with the [pqUpgradeStationConfirmLabel]
-  /// tick) and the person confirmed. Managing stations with an upgraded
-  /// account is coming in a later release.
+  /// [stationOwnerAcknowledged] must be true: the calling screen checked that
+  /// the account owns no station and showed [pqUpgradeStationNotice]. Managing
+  /// stations with an upgraded account is coming in a later release.
   ///
   /// [allowlistAcknowledged] and [nodeBondAcknowledged] must be true: the
   /// calling screen showed [pqUpgradeAllowlistNotice] and

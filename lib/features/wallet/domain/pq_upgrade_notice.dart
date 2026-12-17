@@ -6,12 +6,21 @@
 /// caller confirms both (`allowlistAcknowledged`, `nodeBondAcknowledged`).
 ///
 /// Managing a weather station with an upgraded account is coming in a later
-/// release, so station owners are asked to wait. Any screen that offers the
-/// upgrade must show these texts, and `WalletRemoteDataSource.
-/// submitTaggedKeyUpgrade` refuses unless the caller confirms it did
-/// (`stationOwnerAcknowledged: true`). The station texts use the same wording
-/// as the website's upgrade card.
+/// release, so the app does not offer the upgrade to an account that owns a
+/// station, or when that could not be checked. `WalletRemoteDataSource.
+/// submitTaggedKeyUpgrade` refuses unless the caller confirms the check
+/// (`stationOwnerAcknowledged: true`).
 library;
+
+/// Title of the notice saying what the upgrade does, shown to every account.
+const String pqUpgradeWhatItDoesTitle = 'What the upgrade does';
+
+/// Shown to every account before upgrading.
+const String pqUpgradeWhatItDoesNotice =
+    'Every transfer will need two signatures, Ed25519 and ML-DSA. Both keys '
+    'come from your one recovery phrase, so this is not a second way to '
+    'recover the wallet, and anyone who has the phrase can still spend from '
+    'it. The upgrade cannot be undone.';
 
 /// Shown to every account before upgrading.
 const String pqUpgradeStationNotice =
@@ -22,23 +31,27 @@ const String pqUpgradeStationNotice =
 /// Title shown when the account is known to own a station.
 const String pqUpgradeStationOwnerTitle = 'You own a station — please wait';
 
-/// Shown when the account is known to own a station.
+/// Shown instead of the upgrade when the account is known to own a station.
 const String pqUpgradeStationOwnerNotice =
     'This account owns a weather station. Managing stations (transfer, relay '
     'key, recovery) with an upgraded account is coming in a later release, so '
-    'we recommend waiting before you upgrade.';
+    'the upgrade is not offered to this account yet. Your wallet and station '
+    'keep working as they do now.';
 
-/// Shown when the app could not check whether the account owns a station:
-/// the same extra confirmation applies. Same wording as the website.
+/// Title shown when the app could not check for a station.
+const String pqUpgradeStationUnknownTitle = 'We could not check for a station';
+
+/// Shown instead of the upgrade when the app could not check whether the
+/// account owns a station.
 const String pqUpgradeStationUnknownNotice =
-    'We could not check whether this account owns a weather station. If it '
-    'does, please wait: managing stations with an upgraded account is coming '
-    'in a later release.';
+    'The upgrade is not offered until the app can check whether this account '
+    'owns a weather station. Managing stations with an upgraded account is '
+    'coming in a later release. Make sure you are online and signed in on the '
+    'Wallet tab, then check again. Your wallet keeps working as it does now.';
 
-/// The extra confirmation a station owner ticks before upgrading.
-const String pqUpgradeStationConfirmLabel =
-    'I understand that managing my station with an upgraded account is coming '
-    'in a later release, and I still want to upgrade now.';
+/// Shown while the station check runs.
+const String pqUpgradeStationCheckingNotice =
+    'Checking whether this account owns a weather station…';
 
 /// Title of the send-allowlist notice, shown to every account.
 const String pqUpgradeAllowlistTitle =

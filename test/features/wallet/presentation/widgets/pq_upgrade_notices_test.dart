@@ -89,30 +89,36 @@ void main() {
     expect(upgrades, 1);
   });
 
-  testWidgets('a station owner, or an unknown owner, also needs the station '
-      'tick', (tester) async {
+  for (final (owns, text) in [
+    (true, pqUpgradeStationOwnerNotice),
+    (null, pqUpgradeStationUnknownNotice),
+  ]) {
+    testWidgets('owns a station: $owns: the upgrade waits, with no way to '
+        'tick past it', (tester) async {
+      tester.view.physicalSize = const Size(390, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pump(tester, ownsStation: owns, onUpgrade: () {});
+      expect(find.text(text), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(find.byKey(PqUpgradeNotices.upgradeButtonKey), findsNothing);
+    });
+  }
+
+  testWidgets('says both signatures come from one phrase and it is final', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    for (final owns in <bool?>[true, null]) {
-      await _pump(tester, ownsStation: owns, onUpgrade: () {});
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          owns == true
-              ? pqUpgradeStationOwnerNotice
-              : pqUpgradeStationUnknownNotice,
-        ),
-        findsOneWidget,
-      );
-      await _tick(tester, PqUpgradeNotices.allowlistTickKey);
-      await _tick(tester, PqUpgradeNotices.nodeBondTickKey);
-      expect(_buttonEnabled(tester), isFalse);
-      await _tick(tester, PqUpgradeNotices.stationTickKey);
-      expect(_buttonEnabled(tester), isTrue);
-      // Fresh state for the next case.
-      await tester.pumpWidget(const SizedBox());
-    }
+    await _pump(tester, ownsStation: false, onUpgrade: () {});
+    expect(find.textContaining('one recovery phrase'), findsOneWidget);
+    expect(find.textContaining('not a second way to recover'), findsOneWidget);
+    expect(find.textContaining('cannot be undone'), findsOneWidget);
+    expect(
+      find.textContaining(RegExp('quantum.?(proof|safe)|unbreakable', caseSensitive: false)),
+      findsNothing,
+    );
   });
 
   testWidgets('an account with no station sees the plain station notice', (
@@ -123,7 +129,7 @@ void main() {
     addTearDown(tester.view.reset);
     await _pump(tester, ownsStation: false, onUpgrade: () {});
     expect(find.text(pqUpgradeStationNotice), findsOneWidget);
-    expect(find.byKey(PqUpgradeNotices.stationTickKey), findsNothing);
+    expect(find.byType(CheckboxListTile), findsNWidgets(2));
   });
 
   // PR screenshots, rendered only with SCREENSHOT_FONT_DIR set. See
@@ -140,7 +146,7 @@ void main() {
         addTearDown(tester.view.reset);
         await _pump(
           tester,
-          ownsStation: null,
+          ownsStation: false,
           onUpgrade: () {},
           theme: ThemeData(
             brightness: brightness,

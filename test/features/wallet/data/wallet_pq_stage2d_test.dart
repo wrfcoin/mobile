@@ -396,7 +396,7 @@ void main() {
     for (final text in [
       pqUpgradeStationNotice,
       pqUpgradeStationOwnerNotice,
-      pqUpgradeStationConfirmLabel,
+      pqUpgradeStationUnknownNotice,
     ]) {
       expect(text, contains('later release'));
       expect(banned.hasMatch(text.toLowerCase()), isFalse);
