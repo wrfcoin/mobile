@@ -77,14 +77,19 @@ class MobileStationStatus {
 }
 
 /// Reads only the caller's status endpoint. Cache entries are bound to the
-/// locally derived station id; errors never manufacture an activation state.
+/// locally derived station id and the active network (the id is the same on
+/// both networks, the registration is not); errors never manufacture an activation state.
 class MobileStationStatusService {
   const MobileStationStatusService({required this.apiClient, this.db});
   final ApiClient apiClient;
   final AppDatabase? db;
 
   static String cacheKey(String stationId) =>
-      'mobile_station_status:$stationId';
+      AppNetwork.scopedKey('mobile_station_status:$stationId');
+
+  /// Set while the server says this station is not active yet, per network.
+  static String activationHoldKey(String stationId) =>
+      AppNetwork.scopedKey('mobile_station_activation_hold:$stationId');
 
   static MobileStationPhase? _phase(Object? value) => switch (value) {
     'none' => MobileStationPhase.none,

@@ -400,6 +400,21 @@ void main() {
       expect(backend.count('/oracle/submit-data/prepare'), 0);
     },
   );
+  test('waiting on mainnet does not discard testnet readings', () async {
+    addTearDown(AppNetwork.debugReset);
+    AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+    phase = 'db_only';
+    final mainnet = await worker(foreground: true).syncOnResume();
+    expect(mainnet.message, awaiting);
+
+    // The same wallet's testnet station has been active all along.
+    AppNetwork.activate('testnet');
+    phase = 'on_chain';
+    await seed();
+    final testnet = await worker().syncPendingReadings();
+    expect(testnet.droppedStaleCount, 0);
+    expect(testnet.acceptedCount, 1);
+  });
   test('new worker instances retain the activation hold across runs', () async {
     phase = 'db_only';
     await seed();

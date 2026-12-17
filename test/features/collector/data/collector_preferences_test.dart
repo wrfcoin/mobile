@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/collector/data/services/collector_preferences.dart';
+
+import '../../../test_helpers/signing_networks.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -11,6 +14,59 @@ void main() {
     setUp(() {
       SharedPreferences.setMockInitialValues(const <String, Object>{});
       preferences = const CollectorPreferences();
+    });
+
+    test('submission history is kept per network, settings are not', () async {
+      addTearDown(AppNetwork.debugReset);
+      AppNetwork.debugOverride(signingNetworks, saved: 'testnet');
+      await preferences.save(
+        const CollectorPreferencesState(
+          isCollecting: false,
+          intervalMinutes: 20,
+          batteryThreshold: 12,
+          syncedSubmissionCount: 7,
+          lastSubmissionId: 'testnet-submission',
+          lastCommitId: 'testnet-commit',
+          lastSubmissionStatus: 'accepted',
+        ),
+      );
+      await preferences.appendValidationEvent(
+        CollectorValidationEvent(
+          timestamp: DateTime.utc(2026, 12),
+          code: 'accepted',
+          message: 'testnet upload',
+        ),
+      );
+
+      AppNetwork.activate('mainnet');
+      final mainnet = await preferences.load();
+      expect(mainnet.syncedSubmissionCount, 0);
+      expect(mainnet.lastSubmissionId, isNull);
+      expect(mainnet.lastCommitId, isNull);
+      expect(mainnet.lastSubmissionStatus, isNull);
+      expect(await preferences.loadValidationEvents(), isEmpty);
+      expect(mainnet.intervalMinutes, 20);
+      expect(mainnet.batteryThreshold, 12);
+
+      // Saving and clearing on mainnet leaves the testnet history alone.
+      await preferences.save(mainnet);
+      await preferences.clearValidationEvents();
+      AppNetwork.activate('testnet');
+      final testnet = await preferences.load();
+      expect(testnet.syncedSubmissionCount, 7);
+      expect(testnet.lastCommitId, 'testnet-commit');
+      expect(await preferences.loadValidationEvents(), hasLength(1));
+    });
+
+    test('history saved before the app had two networks is testnet history', () async {
+      addTearDown(AppNetwork.debugReset);
+      SharedPreferences.setMockInitialValues(const <String, Object>{
+        'collector.syncedSubmissionCount': 42,
+      });
+      AppNetwork.debugOverride(signingNetworks, saved: 'testnet');
+      expect((await preferences.load()).syncedSubmissionCount, 42);
+      AppNetwork.activate('mainnet');
+      expect((await preferences.load()).syncedSubmissionCount, 0);
     });
 
     test('persists collector sync snapshot fields across reloads', () async {

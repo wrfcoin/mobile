@@ -5,11 +5,13 @@ import 'package:drift/native.dart';
 import 'package:drift/drift.dart'
     show Variable, ResultSetImplementation, UpdateKind;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/collector/data/services/mobile_station_status_service.dart';
 import 'package:wrfcoin_mobile/services/api/api_client.dart';
 import 'package:wrfcoin_mobile/services/storage/local_db.dart';
 
 import '../../../test_helpers/fake_station_backend.dart';
+import '../../../test_helpers/signing_networks.dart';
 
 void main() {
   late AppDatabase db;
@@ -123,6 +125,23 @@ void main() {
       },
     );
   }
+
+  test('the last known status is kept per network', () async {
+    addTearDown(AppNetwork.debugReset);
+    AppNetwork.debugOverride(signingNetworks, saved: 'testnet');
+    await service({'stationId': syntheticStationId, 'status': 'on_chain'})
+        .fetch(syntheticAddress);
+
+    AppNetwork.activate('mainnet');
+    final mainnet = await service(null, status: 503).fetch(syntheticAddress);
+    expect(mainnet.phase, MobileStationPhase.unknown);
+    expect(mainnet.cached, false);
+
+    AppNetwork.activate('testnet');
+    final testnet = await service(null, status: 503).fetch(syntheticAddress);
+    expect(testnet.phase, MobileStationPhase.onChain);
+    expect(testnet.cached, true);
+  });
 
   test('a failed refresh marks cached activation as unconfirmed', () async {
     await service({'stationId': syntheticStationId, 'status': 'on_chain'})
