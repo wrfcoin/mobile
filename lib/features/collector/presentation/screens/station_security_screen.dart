@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/network/app_network.dart';
 import '../../../../services/crypto/station_signing.dart';
 import '../../data/models/station_owner_models.dart';
 import '../../data/services/station_owner_service.dart';
@@ -20,6 +21,8 @@ class _ActionCopy {
     required this.yes,
     required this.confirmed,
     required this.pendingNote,
+    this.mainnetBody,
+    this.mainnetConfirmed,
   });
   final String button;
   final String title;
@@ -27,11 +30,20 @@ class _ActionCopy {
   final String yes;
   final String confirmed;
   final String pendingNote;
+  final String? mainnetBody;
+  final String? mainnetConfirmed;
+
+  String get dialogBody =>
+      AppNetwork.active.isMainnet ? mainnetBody ?? body : body;
+  String get result =>
+      AppNetwork.active.isMainnet ? mainnetConfirmed ?? confirmed : confirmed;
 }
 
 const Map<StationOwnerAction, _ActionCopy> _copy = {
   StationOwnerAction.reportStolen: _ActionCopy(
     button: 'Report stolen',
+    mainnetBody: 'Freeze this station if the device is lost or stolen. You can unfreeze it later.',
+    mainnetConfirmed: 'Station frozen.',
     title: 'Freeze this station?',
     body:
         'This stops it earning until you unfreeze it. Only do this if the '
@@ -42,6 +54,8 @@ const Map<StationOwnerAction, _ActionCopy> _copy = {
   ),
   StationOwnerAction.unfreeze: _ActionCopy(
     button: 'Unfreeze',
+    mainnetBody: 'Only unfreeze if the device is safe and back in your hands.',
+    mainnetConfirmed: 'Station unfrozen.',
     title: 'Unfreeze this station?',
     body:
         'It will resume earning. Only unfreeze if the device is safe and back '
@@ -53,6 +67,8 @@ const Map<StationOwnerAction, _ActionCopy> _copy = {
   ),
   StationOwnerAction.deactivate: _ActionCopy(
     button: 'Deactivate',
+    mainnetBody: 'The station will stay inactive until you reactivate it.',
+    mainnetConfirmed: 'Station deactivated.',
     title: 'Deactivate this station?',
     body:
         'It stops earning until you reactivate it. You can reverse this '
@@ -64,6 +80,8 @@ const Map<StationOwnerAction, _ActionCopy> _copy = {
   ),
   StationOwnerAction.reactivate: _ActionCopy(
     button: 'Reactivate',
+    mainnetBody: 'This returns the station to active status.',
+    mainnetConfirmed: 'Station reactivated.',
     title: 'Reactivate this station?',
     body: 'It will resume earning.',
     yes: 'Reactivate station',
@@ -131,7 +149,7 @@ class _State extends ConsumerState<StationSecurityScreen> {
       final ok = await showConfirmDialog(
         context,
         title: copy.title,
-        body: copy.body,
+        body: copy.dialogBody,
         yes: copy.yes,
       );
       if (!mounted || ok != true) return;
@@ -159,7 +177,7 @@ class _State extends ConsumerState<StationSecurityScreen> {
       final ok = await showConfirmDialog(
         context,
         title: copy.title,
-        body: copy.body,
+        body: copy.dialogBody,
         yes: copy.yes,
         destructive: !approve,
       );
@@ -330,8 +348,10 @@ class _Status extends StatelessWidget {
         ledger.consentActive &&
         ledger.observedAtHeight + 1 < pending.executableAtHeight;
     final headline = ledger.frozen
-        ? 'Frozen since block ${ledger.frozenSinceHeight}. It earns nothing '
-              'until it is unfrozen.'
+        ? AppNetwork.active.isMainnet
+              ? 'Frozen since block ${ledger.frozenSinceHeight}.'
+              : 'Frozen since block ${ledger.frozenSinceHeight}. It earns nothing '
+                    'until it is unfrozen.'
         : ledger.ownerDeactivated
         ? 'This station is deactivated.'
         : pending != null
@@ -495,7 +515,7 @@ class _Pending extends StatelessWidget {
   Widget build(BuildContext context) {
     if (status == TransferStatus.confirmed) {
       return Text(
-        copy.confirmed,
+        copy.result,
         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
       );
     }

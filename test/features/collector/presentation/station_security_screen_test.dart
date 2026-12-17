@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/collector/data/models/station_owner_models.dart';
 import 'package:wrfcoin_mobile/features/collector/data/services/station_owner_api.dart';
 import 'package:wrfcoin_mobile/features/collector/data/services/station_owner_service.dart';
@@ -10,6 +11,7 @@ import 'package:wrfcoin_mobile/features/collector/presentation/providers/station
 import 'package:wrfcoin_mobile/features/collector/presentation/screens/station_security_screen.dart';
 import 'package:wrfcoin_mobile/services/crypto/station_signing.dart';
 
+import '../../../test_helpers/signing_networks.dart';
 import '../station_owner_fixtures.dart';
 
 final _pops = PopCounter();
@@ -161,6 +163,31 @@ void main() {
           ),
         };
     for (final e in cases.entries) {
+      testWidgets(
+        'mainnet ${e.key} describes status without promising earnings',
+        (t) async {
+          AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+          addTearDown(AppNetwork.debugReset);
+          final svc = _FakeService();
+          await _pump(t, svc, ledger: e.value.ledger);
+          await t.tap(find.text(e.value.button));
+          await t.pump();
+          expect(find.text(e.value.title), findsOneWidget);
+          final earnings = find.textContaining(
+            RegExp(r'earn|reward', caseSensitive: false),
+          );
+          expect(earnings, findsNothing);
+          await t.tap(find.widgetWithText(FilledButton, e.value.yes));
+          await _settle(t);
+          expect(find.text('Pending confirmation'), findsOneWidget);
+          svc.status = TransferStatus.confirmed;
+          await t.tap(find.text('Check again'));
+          await _settle(t);
+          expect(find.textContaining(e.value.done), findsOneWidget);
+          expect(earnings, findsNothing);
+        },
+      );
+
       testWidgets('${e.key}: warns, cancel signs nothing', (t) async {
         final svc = _FakeService();
         await _pump(t, svc, ledger: e.value.ledger);

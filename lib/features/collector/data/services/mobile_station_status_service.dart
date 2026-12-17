@@ -18,7 +18,13 @@ class MobileStationStatus {
   /// True to `SyncWorker`: while waiting, the backend refuses uploads, and
   /// everything unsynced is deleted at each check and again at activation
   /// (`dropUnactivatedReadingsWithNotice`). So this must not call them saved.
-  static const awaitingActivationMessage =
+  static String get awaitingActivationMessage => AppNetwork.active.isMainnet
+      ? 'Your station is registered and waiting for network activation. '
+            'No action is needed. Readings taken before activation are removed from this phone. '
+            'After activation, this phone can send new readings.'
+      : awaitingActivationTestnetMessage;
+
+  static const awaitingActivationTestnetMessage =
       'Your station is registered and waiting for the network to activate it. '
       'Nothing is wrong, and you don\'t need to do anything. There\'s no set '
       'time for this. Readings taken before activation can\'t earn and are '

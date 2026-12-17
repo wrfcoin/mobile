@@ -14,6 +14,19 @@ import '../../../test_helpers/fake_station_backend.dart';
 import '../../../test_helpers/signing_networks.dart';
 
 void main() {
+  test('mainnet registration distinguishes activation from payment', () {
+    AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+    addTearDown(AppNetwork.debugReset);
+    for (final phase in [
+      MobileStationPhase.dbOnly,
+      MobileStationPhase.submitted,
+    ]) {
+      final message = MobileStationStatus(phase).message!;
+      expect(message, contains('removed from this phone'));
+      expect(message, isNot(contains('Rewards can start')));
+    }
+  });
+
   late AppDatabase db;
   late RequestOptions lastRequest;
   setUp(() {

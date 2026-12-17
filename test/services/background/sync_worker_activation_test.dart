@@ -21,7 +21,7 @@ import 'package:wrfcoin_mobile/services/storage/local_db.dart';
 import '../../test_helpers/fake_station_backend.dart';
 import '../../test_helpers/signing_networks.dart';
 
-const awaiting = MobileStationStatus.awaitingActivationMessage;
+const awaiting = MobileStationStatus.awaitingActivationTestnetMessage;
 
 class _Online implements Connectivity {
   @override
@@ -405,7 +405,9 @@ void main() {
     AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
     phase = 'db_only';
     final mainnet = await worker(foreground: true).syncOnResume();
-    expect(mainnet.message, awaiting);
+    expect(mainnet.message, contains('removed from this phone'));
+    expect(mainnet.message, isNot(contains('Rewards can start')));
+    expect(mainnet.message, contains('activation'));
 
     // The same wallet's testnet station has been active all along.
     AppNetwork.activate('testnet');
