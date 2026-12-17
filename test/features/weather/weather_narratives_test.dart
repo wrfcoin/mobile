@@ -100,6 +100,9 @@ void main() {
 
       expect(state.error, isNull);
       expect(state.narratives, isNotEmpty);
+      for (final record in state.narratives.where((n) => n.isRecord)) {
+        expect(record.description, contains('9 readings'));
+      }
       expect(
         state.narratives.any(
           (narrative) => narrative.title == 'Highest pressure: 1018.0 hPa',

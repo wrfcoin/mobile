@@ -257,13 +257,16 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
 
   @override
   Future<List<SensorReading>> getReadingHistory({int limit = 5000}) {
+    // Limit the newest device readings before restoring chronological order.
+    // Use insertion order to break timestamp ties at the window boundary.
     return (select(sensorReadings)
           ..orderBy([
-            (row) =>
-                OrderingTerm(expression: row.timestamp, mode: OrderingMode.asc),
+            (row) => OrderingTerm.desc(row.timestamp),
+            (row) => OrderingTerm.desc(row.id),
           ])
           ..limit(limit))
-        .get();
+        .get()
+        .then((rows) => rows.reversed.toList(growable: false));
   }
 
   /// Oldest first: core4 rejects a reading older than the station's previous

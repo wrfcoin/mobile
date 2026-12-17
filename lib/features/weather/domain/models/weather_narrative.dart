@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 /// Types of weather narratives that can be generated from sensor data.
 enum NarrativeType {
-  /// Personal all-time highs/lows.
+  /// Highs and lows in the analyzed observation window.
   record,
 
   /// Weather events (rapid pressure drops, heat waves, cold snaps, frost).
