@@ -41,9 +41,6 @@ def release_api_base_url!
   api_base_url
 end
 
-# The backend compares chain IDs as JavaScript numbers (Number.isSafeInteger).
-MAX_SAFE_INTEGER = (2**53) - 1
-
 # One lowercase DNS label: alphanumerics and inner hyphens.
 WALLET_AUTH_HOST_LABEL = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 WALLET_AUTH_ORIGIN_PATTERN = %r{
@@ -88,12 +85,12 @@ def optional_wallet_auth_defines!
 
   chain_id = env_or_nil("WRFCOIN_CHAIN_ID")
   UI.user_error!("WRFCOIN_CHAIN_ID is required for release builds") unless chain_id
-  if chain_id
-    unless chain_id.match?(/\A[1-9]\d*\z/) && chain_id.to_i <= MAX_SAFE_INTEGER
-      UI.user_error!("WRFCOIN_CHAIN_ID must be a positive integer no larger than 2^53-1 (backend Number.isSafeInteger)")
-    end
-    defines["WRFCOIN_CHAIN_ID"] = chain_id
+  # AppNetwork always uses this setting for its Testnet profile.
+  # Mainnet has its own chain id even when chosen by default.
+  unless %w[777 888].include?(chain_id)
+    UI.user_error!("WRFCOIN_CHAIN_ID must be a supported Testnet chain id (777 or 888)")
   end
+  defines["WRFCOIN_CHAIN_ID"] = chain_id
 
   network_id = env_or_nil("WRFCOIN_NETWORK_ID")
   if network_id
@@ -190,6 +187,26 @@ def flutter_pub_get
   sh("flutter pub get")
 end
 
+# Testnet remains available to existing installs even with a mainnet default.
+# A dual-network release can require Mainnet while still defaulting to Testnet.
+def release_network_defines!(testnet_url)
+  selected = env_or_nil("DEFAULT_NETWORK") || "testnet"
+  required = env_or_nil("REQUIRE_MAINNET") || "false"
+  UI.user_error!("Invalid DEFAULT_NETWORK") unless %w[testnet mainnet].include?(selected)
+  UI.user_error!("Invalid REQUIRE_MAINNET") unless %w[true false].include?(required)
+  url = env_or_nil("MAINNET_API_BASE_URL")
+  settings = { "DEFAULT_NETWORK" => selected }
+  if url
+    UI.user_error!("Expected a mainnet HTTPS origin with /api") unless url.end_with?("/api") && canonical_wallet_auth_origin?(url.delete_suffix("/api"))
+    UI.user_error!("Use a separate Mainnet API") if url == testnet_url.delete_suffix("/")
+    sh("bash", "scripts/validate-release-api-host.sh", url)
+    settings["MAINNET_API_BASE_URL"] = url
+  elsif selected == "mainnet" || required == "true"
+    UI.user_error!("MAINNET_API_BASE_URL is required for this release")
+  end
+  settings
+end
+
 def release_dart_defines
   api_base_url = release_api_base_url!
   pin_set = release_tls_pin_set!
@@ -198,7 +215,7 @@ def release_dart_defines
     "--dart-define=#{Shellwords.escape("TLS_SECURITY_PROFILE=public-release")}",
     "--dart-define=#{Shellwords.escape("TLS_PIN_SET=#{pin_set}")}",
   ]
-  optional_wallet_auth_defines!.each do |key, value|
+  optional_wallet_auth_defines!.merge(release_network_defines!(api_base_url)).each do |key, value|
     defines << "--dart-define=#{Shellwords.escape("#{key}=#{value}")}"
   end
   defines.join(" ")
@@ -259,8 +276,7 @@ end
 desc "Verify beta release pipeline secrets and platform routing before upload jobs start"
 lane :verify_release_pipeline do
   context = validated_release_context
-  release_api_base_url!
-  release_tls_pin_set!
+  release_dart_defines
   release_ios = truthy_env?("RELEASE_IOS")
   release_android = truthy_env?("RELEASE_ANDROID")
 
