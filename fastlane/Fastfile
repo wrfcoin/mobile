@@ -134,7 +134,8 @@ def release_notes(version)
   UI.user_error!("Missing #{path}. Release notes are required before shipping #{version}.") unless File.exist?(path)
 
   contents = File.read(path)
-  match = contents.match(/^##\s+\[?#{Regexp.escape(version)}\]?(?:\s+-.*)?\n(?<body>.*?)(?=\n##\s|\z)/m)
+  # A bullet on the following line belongs to the body, never to the date suffix.
+  match = contents.match(/^##[ \t]+(?:\[#{Regexp.escape(version)}\]|#{Regexp.escape(version)})(?:[ \t]+-[^\r\n]*)?[ \t]*\r?\n(?<body>.*?)(?=^##[ \t]|\z)/m)
   UI.user_error!("#{path} does not contain a release notes section for #{version}.") if match.nil?
 
   body = match[:body].strip
@@ -264,7 +265,10 @@ def app_store_connect_api_key!
 end
 
 def release_notes_summary(version)
-  release_notes(version).lines.map(&:strip).reject(&:empty?).first(3).join(" ")
+  lines = release_notes(version).lines.map(&:strip).reject { |line| line.empty? || line.start_with?("#") }
+  summary = lines.first(3).map { |line| line.sub(/\A[-*]\s+/, "") }.join(" ").strip
+  UI.user_error!("No release summary for #{version}.") if summary.empty?
+  summary
 end
 
 desc "Validate release inputs and release notes before any upload job starts"
