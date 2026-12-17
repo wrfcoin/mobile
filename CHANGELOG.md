@@ -12,7 +12,6 @@ All notable changes to `wrfcoin_mobile` are recorded here.
 
 ### Fixed
 
-- An update of the readings database that was interrupted part way now resumes on the next start. Version 0.2.0, build 9.
 - If the server has no Reader credential configured, the post-quantum signing screen now shows the error immediately and waits for you to tap **Retry**.
 - A wallet with no local signing history needs one successful status check confirming classical signing on this network before it can send during a status outage.
 - The weather card shows the observed temperature and wind from the latest observation, not the forecast's; when the observation has no reading it shows a dash instead of a forecast number. "Updated" is the observation's time, and the share card gives wind in km/h. Version 0.1.4, build 7.
@@ -22,9 +21,6 @@ All notable changes to `wrfcoin_mobile` are recorded here.
 
 ### Added
 
-- Mainnet and Testnet in one app: Settings > Network lists the networks this build has and marks the one in use. Switching asks first, then closes the app, and the next start uses the chosen network. Mainnet is listed only in builds made with a Mainnet server address; other builds stay on Testnet. Version 0.2.0, build 9.
-- New wallets get 24 recovery words, with 12 as a choice on the create screen. Import and restore accept both. Existing wallets keep their words and address. Version 0.2.0, build 9.
-- Post-quantum signing screen under More > Security: shows how the wallet signs today and, once the network activates it, offers the upgrade. Until then it says the upgrade is not active yet. Station owners are asked to wait. Version 0.2.0, build 9.
 - Sky View: live aircraft layer, off by default. When you switch it on (after a one-time notice), the phone asks adsb.lol every 15 seconds, while the map is showing, for planes within 40 nautical miles of your rough location (rounded to 0.1°, about 11 km). adsb.lol sees that rounded location and the phone's network address; the exact position is never sent, and nothing goes to WRFCoin. If precise location is allowed, it is used only on the phone to point at planes, and is never sent or saved; without it, directions are approximate and the map says so. Version 0.1.5, build 8.
 - Sky View: satellites layer, off by default. When you switch it on (after a one-time notice), the phone downloads orbit data for about 170 bright satellites and space stations from CelesTrak, at most once every 2 hours, and works out their positions on the phone. The download names no location. Version 0.1.5, build 8.
 - Groundwork for post-quantum wallets (`pq_hybrid_sig_v1`): hybrid ML-DSA signing, reading an account's post-quantum status, the upgrade and the post-quantum send. No screen offers them yet, and the network does not allow them until the feature activates. Before an upgrade the app will ask station owners to wait, and every account to finish its on-chain allowlist changes and withdraw any node bond first. Version 0.1.5, build 8.
@@ -39,15 +35,34 @@ All notable changes to `wrfcoin_mobile` are recorded here.
 
 ### Changed
 
-- Updating never moves an existing install to Mainnet. It stays on Testnet until you pick another network in Settings. Version 0.2.0, build 9.
-- Pending sends, station status, queued readings and payout alerts stay with their network. Readings upload only to that network. Local weather summaries can still use pressure readings recorded on this phone across networks. Version 0.2.0, build 9.
-- Transaction, proof card, policy and download links open the website of the network in use. Version 0.2.0, build 9.
-- Test coins are offered on Testnet only. Version 0.2.0, build 9.
 - The backup reminder on the wallet screen is calmer and links to the backup screen. The recovery phrase is a cold backup: sign-in, balance and sending never ask for it.
 
 - The wallet reads its balance from the public route `GET /api/public/balance/0x<address>` and shows "Earned in total" beside it. A switched-off read (404) shows "Unavailable", a rate-limited one (429) "Busy"; a missing total is never shown as zero.
 - Release TLS pinning now pins a CA public key (SPKI SHA-256 of the issuing intermediate or its root) instead of the leaf certificate, so Cloudflare's 90-day leaf renewals no longer lock out installed apps. See docs/RELEASING.md#tls-pins.
 - Debug builds default to chain 888; the testnet notice links to https://wrfcoin.com/testnet-disclaimer.html.
+
+## [0.2.0]
+
+Existing installations stay on Testnet until you choose another available network.
+New wallets offer 24 or 12 recovery words.
+Pending payments and station uploads stay on their original network.
+
+### Fixed
+
+- An update of the readings database that was interrupted part way now resumes on the next start.
+
+### Added
+
+- Mainnet and Testnet in one app: Settings > Network lists the networks this build has and marks the one in use. Switching asks first, then closes the app, and the next start uses the chosen network. Mainnet is listed only in builds made with a Mainnet server address; other builds stay on Testnet.
+- New wallets get 24 recovery words, with 12 as a choice on the create screen. Import and restore accept both. Existing wallets keep their words and address.
+- Post-quantum signing screen under More > Security: shows how the wallet signs today and, once the network activates it, offers the upgrade. Until then it says the upgrade is not active yet. Station owners are asked to wait.
+
+### Changed
+
+- Updating never moves an existing install to Mainnet. It stays on Testnet until you pick another network in Settings.
+- Pending sends, station status, queued readings and payout alerts stay with their network. Readings upload only to that network. Local weather summaries can still use pressure readings recorded on this phone across networks.
+- Transaction, proof card, policy and download links open the website of the network in use.
+- Test coins are offered on Testnet only.
 
 ## 2026-10-22 public testnet launch
 
