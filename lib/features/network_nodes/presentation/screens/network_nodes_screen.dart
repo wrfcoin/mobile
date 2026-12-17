@@ -4,13 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/layout/responsive_layout.dart';
 import '../../../../core/network/app_network.dart';
 import '../../../../core/network/public_read.dart';
+import '../../../../core/network/web_origin.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/public_read_widgets.dart';
 import '../../data/models/network_nodes_model.dart';
 import '../providers/network_nodes_provider.dart';
 
 const _unavailable = 'Unavailable';
-const _downloads = 'https://wrfcoin.com/downloads';
 
 String _short(String hex, {int head = 8, int tail = 6}) =>
     hex.length > head + tail + 1
@@ -131,7 +131,8 @@ class _Loaded extends StatelessWidget {
           style: TextStyle(color: muted, fontSize: 12),
         ),
         const SizedBox(height: 8),
-        const PublicLinkRow(label: 'Run a node', url: _downloads),
+        if (activeWebOrigin?.resolve('/downloads') case final Uri downloads)
+          PublicLinkRow(label: 'Run a node', url: downloads.toString()),
       ],
     );
   }

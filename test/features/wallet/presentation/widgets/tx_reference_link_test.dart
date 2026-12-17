@@ -1,9 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/widgets/tx_reference_link.dart';
 
+import '../../../../test_helpers/signing_networks.dart';
+
 void main() {
+  tearDown(AppNetwork.debugReset);
+  test('the receipt follows the selected public network and never substitutes another', () {
+    AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+    expect(
+      websiteTxPage('abc').toString(),
+      'https://mainnet.wrfcoin.com/explore/tx/abc',
+    );
+    AppNetwork.activate('testnet');
+    expect(
+      websiteTxPage('abc').toString(),
+      'https://testnet.wrfcoin.com/explore/tx/abc',
+    );
+    AppNetwork.debugOverride(
+      const NetworkCatalog(
+        testnet: NetworkProfile(
+          network: WrfNetwork.testnet,
+          chainId: '777',
+          apiBaseUrl: 'https://local.invalid/api',
+        ),
+        mainnet: null,
+        defaultNetwork: WrfNetwork.testnet,
+      ),
+    );
+    expect(websiteTxPage('abc'), isNull);
+  });
+
   final hash = '0x${'ab' * 32}';
 
   Future<List<(Uri, LaunchMode)>> pump(
@@ -30,7 +59,7 @@ void main() {
   test('points at the website transaction page', () {
     expect(
       websiteTxPage(hash).toString(),
-      'https://wrfcoin.com/explore/tx/$hash',
+      'https://testnet.wrfcoin.com/explore/tx/$hash',
     );
   });
 
@@ -41,7 +70,7 @@ void main() {
     expect(find.text(hash), findsOneWidget);
     expect(
       find.text(
-        'Tap to see it on wrfcoin.com. It can take about a minute to show in '
+        'Tap to see it on testnet.wrfcoin.com. It can take about a minute to show in '
         'a block.',
       ),
       findsOneWidget,
