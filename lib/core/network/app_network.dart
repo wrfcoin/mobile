@@ -31,6 +31,16 @@ class NetworkProfile {
   String get label => network == WrfNetwork.mainnet ? 'Mainnet' : 'Testnet';
 
   bool get isMainnet => network == WrfNetwork.mainnet;
+
+  /// The network's name inside a sentence: "testnet wallets", "Mainnet wallets".
+  String get nameInText => isMainnet ? label : networkId;
+
+  /// The same with the article testnet takes: "on the testnet", "on Mainnet".
+  String get theNameInText => isMainnet ? label : 'the $networkId';
+
+  /// With the project's name: "the WRFCoin testnet", "WRFCoin Mainnet".
+  String get fullNameInText =>
+      isMainnet ? 'WRFCoin $label' : 'the WRFCoin $networkId';
 }
 
 /// Chain ids that belong to the test networks (888 today, 777 in old builds).

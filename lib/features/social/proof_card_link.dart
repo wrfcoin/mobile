@@ -2,9 +2,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/network/web_origin.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/network/app_network.dart';
-import '../../core/network/web_origin.dart';
 import '../../services/api/api_client.dart';
 
 final RegExp _commitIdPattern = RegExp(r'^[0-9a-f]{64}$');
@@ -63,12 +63,12 @@ class ProofCardLinkService {
   /// Opens the share sheet with the link. Returns the link that was shared,
   /// or null when [commitId] is not a commit id (nothing is shared).
   Future<Uri?> share(String commitId) async {
-    final network = AppNetwork.active;
+    final origin = activeWebOrigin;
     final uri = await resolve(commitId);
-    if (uri == null || AppNetwork.active != network) return null;
-    await _share(
-      'My weather station reading on WRFCoin ${network.label}: $uri',
-    );
+    if (activeWebOrigin != origin) return null;
+    if (uri == null) return null;
+    final network = AppNetwork.active.fullNameInText;
+    await _share('My weather station reading on $network: $uri');
     return uri;
   }
 
