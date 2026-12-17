@@ -14,7 +14,7 @@ import '../models/wallet_model.dart';
 import '../models/transaction_page.dart';
 
 const pendingTransferMessage =
-    'Previous transfer still pending; try again after it confirms';
+    'Previous transfer still pending. Check wallet history. Do not resend.';
 
 final walletRepositoryProvider = Provider<WalletRepository>((ref) {
   return WalletRepositoryImpl(ref.watch(walletRemoteDataSourceProvider));

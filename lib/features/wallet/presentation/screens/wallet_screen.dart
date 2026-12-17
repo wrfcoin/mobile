@@ -519,7 +519,12 @@ class WalletScreen extends ConsumerWidget {
                   '${wrfBaseUnitsToDisplay(tx.fee) ?? tx.fee} WRF',
                 ),
               _detailRow('Memo', tx.memo.isEmpty ? '-' : tx.memo),
-              _detailRow('Status', tx.status ?? _notReported),
+              _detailRow(
+                'Status',
+                tx.isTransfer && tx.displayStatus == 'included'
+                    ? 'Included. Finality unverified.'
+                    : tx.displayStatus ?? _notReported,
+              ),
               _detailRow(
                 'Timestamp',
                 tx.timestamp == null

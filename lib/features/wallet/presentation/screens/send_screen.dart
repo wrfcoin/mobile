@@ -222,7 +222,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     _addressController.addListener(_onInputChanged);
     _amountController.addListener(_onInputChanged);
     _readFee();
-    // Don't show an old answer: the send may have confirmed since the last read.
+    // Don't show an old answer: the send may have been included since the last read.
     Future.microtask(() {
       if (mounted) ref.read(pendingSendProvider.notifier).check();
     });
@@ -734,16 +734,14 @@ class _SendScreenState extends ConsumerState<SendScreen> {
                 children: [
                   const Text('Submitted. Settlement has not been verified.'),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Your wallet page shows it as pending until the chain answers.',
-                  ),
+                  const Text('Check your wallet for updates. Do not resend.'),
                   const SizedBox(height: 12),
                   if (identifier != null) ...[
                     const Text('Transaction identifier'),
                     TxReferenceLink(hash: identifier),
                   ] else
                     const Text(
-                      'Transaction identifier unavailable. Check wallet history before sending again.',
+                      'Transaction identifier unavailable. Check wallet history.',
                     ),
                 ],
               ),

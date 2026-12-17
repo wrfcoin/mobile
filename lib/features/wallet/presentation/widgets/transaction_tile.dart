@@ -5,6 +5,24 @@ import '../../../../core/utils/wrf_units.dart';
 import '../../../../services/crypto/key_manager.dart';
 import '../../data/models/transaction_model.dart';
 
+/// A relay status string cannot verify finality. Use the same evidence for
+/// a transfer in Recent Transactions and in Activity Details.
+extension WalletActivity on TransactionModel {
+  bool get isTransfer => type.toLowerCase() == 'transfer' || type == 'WRF';
+
+  String? get displayStatus {
+    if (!isTransfer) return status;
+    final reported = (settlement ?? status)?.trim().toLowerCase();
+    if (reported == 'submitted' || reported == 'pending') return 'pending';
+    if (reported == 'failed') return 'failed';
+    if (settlement == 'included' ||
+        (eventId == null && settlement == null && blockNumber > 0)) {
+      return 'included';
+    }
+    return reported == null ? null : 'unknown';
+  }
+}
+
 class TransactionTile extends StatelessWidget {
   final TransactionModel transaction;
   final VoidCallback? onTap;
@@ -17,14 +35,13 @@ class TransactionTile extends StatelessWidget {
         transaction.settlement == 'paid' &&
         (transaction.type == 'weather_reward' ||
             transaction.type == 'forecast_reward');
-    final isTransfer =
-        transaction.type.toLowerCase() == 'transfer' ||
-        transaction.type == 'WRF';
-    final confirmedTransfer =
+    final isTransfer = transaction.isTransfer;
+    final status = transaction.displayStatus;
+    final historyTransfer =
         isTransfer &&
         (transaction.settlement == 'included' ||
             (transaction.eventId == null && transaction.settlement == null));
-    final direction = confirmedTransfer || isPaidReward
+    final direction = historyTransfer || isPaidReward
         ? transaction.direction
         : 'unknown';
     final amount = transaction.value;
@@ -149,7 +166,25 @@ class TransactionTile extends StatelessWidget {
                       ),
                     ),
                   if (!isOperation) const SizedBox(height: 2),
-                  if (transaction.status case final status?)
+                  if (isTransfer && status == 'included')
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          transaction.blockNumber > 0
+                              ? 'Block ${transaction.blockNumber}'
+                              : 'Included',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        const Text(
+                          'Finality unverified',
+                          textAlign: TextAlign.end,
+                          style: TextStyle(fontSize: 11),
+                        ),
+                      ],
+                    )
+                  else if (status != null)
                     _StatusBadge(status: status)
                   else if (transaction.blockNumber > 0)
                     Text(

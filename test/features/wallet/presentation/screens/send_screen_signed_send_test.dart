@@ -133,6 +133,10 @@ void main() {
       );
       expect(find.text('Sent successfully'), findsNothing);
       expect(
+        find.text('Check your wallet for updates. Do not resend.'),
+        findsOneWidget,
+      );
+      expect(
         logs.entries.where((e) => e.event.startsWith('wallet_send')),
         isEmpty,
       );
@@ -151,9 +155,7 @@ void main() {
     await _pumpAndSend(tester, repository, amount: '1');
     expect(find.text('Submission receipt'), findsOneWidget);
     expect(
-      find.text(
-        'Transaction identifier unavailable. Check wallet history before sending again.',
-      ),
+      find.text('Transaction identifier unavailable. Check wallet history.'),
       findsOneWidget,
     );
     expect(find.text('Sent successfully'), findsNothing);
@@ -181,9 +183,7 @@ void main() {
       await _pumpAndSend(tester, repository, amount: '1', logs: logs);
       expect(find.text('Submission receipt'), findsOneWidget);
       expect(
-        find.text(
-          'Transaction identifier unavailable. Check wallet history before sending again.',
-        ),
+        find.text('Transaction identifier unavailable. Check wallet history.'),
         findsOneWidget,
       );
       expect(find.text('response sentinel'), findsNothing);
@@ -219,7 +219,7 @@ void main() {
       await _pumpAndSend(tester, repository, amount: '1.5');
       expect(
         find.text(
-          'Previous transfer still pending; try again after it confirms',
+          'Previous transfer still pending. Check wallet history. Do not resend.',
         ),
         findsOneWidget,
       );

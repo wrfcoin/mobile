@@ -94,7 +94,26 @@ void main() {
 
     expect(find.text('Received'), findsOneWidget);
     expect(find.text('+10 WRF'), findsOneWidget);
+    expect(find.text('confirmed'), findsNothing);
+    expect(find.text('unknown'), findsOneWidget);
     expect(find.textContaining('From:'), findsOneWidget);
+  });
+
+  testWidgets('a final status string does not establish inclusion', (
+    tester,
+  ) async {
+    await pumpTile(
+      tester,
+      const TransactionModel(
+        hash: 'unmatched',
+        from: 'own',
+        direction: 'outgoing',
+        status: 'Finalized',
+      ),
+    );
+    expect(find.text('Finalized'), findsNothing);
+    expect(find.text('unknown'), findsOneWidget);
+    expect(find.text('Included'), findsNothing);
   });
 
   testWidgets('renders outgoing transaction details', (tester) async {

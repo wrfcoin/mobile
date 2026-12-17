@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/network/app_network.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/wrf_units.dart';
 import '../../data/models/pending_send.dart';
@@ -10,13 +11,11 @@ String _short(String address) => address.length <= 16
     ? address
     : '${address.substring(0, 8)}…${address.substring(address.length - 6)}';
 
-/// The latest send, in the chain's words. Only "Send confirmed" says confirmed,
-/// and only the provider's [PendingSendPhase.included] leads to it.
+/// Wallet history can report inclusion, but cannot establish finality.
 class PendingSendCard extends ConsumerWidget {
   const PendingSendCard({super.key, this.onSendScreen = false});
 
-  /// On Send the row also explains why the button is off, and leaves out an
-  /// outcome that has nothing to do with sending again.
+  /// On Send the row also explains why the button is off.
   final bool onSendScreen;
 
   @override
@@ -24,52 +23,52 @@ class PendingSendCard extends ConsumerWidget {
     final pending = ref.watch(pendingSendProvider);
     final send = pending.send;
     if (send == null) return const SizedBox.shrink();
-    if (onSendScreen && send.phase == PendingSendPhase.included) {
-      return const SizedBox.shrink();
-    }
 
     final amount = wrfBaseUnitsToDisplay(send.amountBaseUnits);
     final what = '${amount ?? send.amountBaseUnits} WRF to ${_short(send.to)}';
     final notifier = ref.read(pendingSendProvider.notifier);
     final (:title, :body, :icon, :color) = switch (send.phase) {
       PendingSendPhase.included => (
-        title: 'Send confirmed',
-        body: '$what is on chain in block ${send.blockHeight}.',
-        icon: Icons.check_circle_outline,
-        color: AppColors.success,
+        title: 'Send included',
+        body:
+            '${AppNetwork.active.label} history reported $what in block ${send.blockHeight}. '
+            'Finality unverified. Do not resend.',
+        icon: Icons.info_outline,
+        color: Theme.of(context).colorScheme.primary,
       ),
       PendingSendPhase.nonceUsedUnmatched => (
         title: 'Check this send',
         body:
-            'The chain has applied a transaction with the number this send of '
-            '$what used, but it could not be matched to this exact send. Check '
-            'Recent Transactions and your balance.',
+            'Another transaction may have used the same number as this send of '
+            '$what. Check Recent Transactions and your balance. Do not resend.',
         icon: Icons.help_outline,
         color: AppColors.warning,
       ),
       _ when pending.overdue => (
-        title: 'No confirmation yet',
+        title: 'Send status unknown',
         body:
-            'The chain has not included this send of $what after '
-            '${pendingSendTimeLimit.inMinutes} minutes. It may still go through, '
-            'or it may have been dropped. Check your balance and Recent '
-            'Transactions before sending the same amount again.',
+            'The wait ended, but this send of $what may still go through. '
+            'Check Recent Transactions and your balance. Do not resend.',
         icon: Icons.schedule,
         color: AppColors.warning,
       ),
       PendingSendPhase.outcomeUnknown => (
         title: 'Send status unknown',
         body:
-            'The network gave no clear answer to this send of $what, so it may '
-            'or may not have gone through. Waiting for the chain to show which.',
+            'The network gave no clear answer. This send of $what may have '
+            'gone through. Do not resend.',
         icon: Icons.help_outline,
         color: AppColors.warning,
       ),
-      _ => (
+      PendingSendPhase.sending => (
+        title: 'Sending transaction',
+        body: 'Submitting $what. Do not resend.',
+        icon: Icons.hourglass_top,
+        color: AppColors.warning,
+      ),
+      PendingSendPhase.submitted => (
         title: 'Transaction pending',
-        body:
-            'Sending $what. Waiting to be included in a block; one comes about '
-            'every 77 seconds.',
+        body: 'Submitted $what. Waiting for block inclusion. Do not resend.',
         icon: Icons.hourglass_top,
         color: AppColors.warning,
       ),
@@ -104,7 +103,7 @@ class PendingSendCard extends ConsumerWidget {
                   if (onSendScreen && pending.blocksSend) ...[
                     const SizedBox(height: 8),
                     const Text(
-                      "You can't send again until it confirms.",
+                      'Send is temporarily disabled while the wallet checks.',
                       key: Key('pending-send-blocks-send'),
                       style: TextStyle(fontWeight: FontWeight.w600),
                     ),
