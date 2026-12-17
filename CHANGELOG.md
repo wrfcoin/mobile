@@ -40,7 +40,7 @@ All notable changes to `wrfcoin_mobile` are recorded here.
 ### Changed
 
 - Updating never moves an existing install to Mainnet. It stays on Testnet until you pick another network in Settings. Version 0.2.0, build 9.
-- Pending sends, station status, collection history, waiting readings and payout alerts are kept separately for each network, and a reading is uploaded only to the network it was taken on. Version 0.2.0, build 9.
+- Pending sends, station status, queued readings and payout alerts stay with their network. Readings upload only to that network. Local weather summaries can still use pressure readings recorded on this phone across networks. Version 0.2.0, build 9.
 - Transaction, proof card, policy and download links open the website of the network in use. Version 0.2.0, build 9.
 - Test coins are offered on Testnet only. Version 0.2.0, build 9.
 - The backup reminder on the wallet screen is calmer and links to the backup screen. The recovery phrase is a cold backup: sign-in, balance and sending never ask for it.
