@@ -116,29 +116,38 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
         }
       }
       if (from < 5) {
-        await m.addColumn(sensorReadings, sensorReadings.source);
-        await m.addColumn(sensorReadings, sensorReadings.locationSource);
-        await m.addColumn(sensorReadings, sensorReadings.locationAt);
+        await _addReadingColumn(m, sensorReadings.source, 'TEXT');
+        await _addReadingColumn(m, sensorReadings.locationSource, 'TEXT');
+        await _addReadingColumn(m, sensorReadings.locationAt, 'INTEGER');
         await m.createTable(collectionRuns);
       }
       if (from < 6) {
-        // Drift records user_version after onUpgrade. SQLite may already
-        // have committed the column when an interrupted upgrade is retried.
-        final network = await customSelect(
-          "SELECT * FROM pragma_table_info('sensor_readings') "
-          "WHERE name = 'network' COLLATE NOCASE",
-        ).getSingleOrNull();
-        if (network == null) {
-          await m.addColumn(sensorReadings, sensorReadings.network);
-        } else if (network.read<String>('type').toUpperCase() != 'TEXT' ||
-            network.read<int>('notnull') != 0 ||
-            network.data['dflt_value'] != null ||
-            network.read<int>('pk') != 0) {
-          throw StateError('Unexpected schema for sensor_readings.network');
-        }
+        await _addReadingColumn(m, sensorReadings.network, 'TEXT');
       }
     },
   );
+
+  // Drift records user_version after onUpgrade. A retry may encounter
+  // any prefix of the nullable columns already committed by SQLite.
+  Future<void> _addReadingColumn(
+    Migrator m,
+    GeneratedColumn<Object> column,
+    String type,
+  ) async {
+    final existing = await customSelect(
+      "SELECT * FROM pragma_table_info('sensor_readings') "
+      "WHERE name = ? COLLATE NOCASE",
+      variables: [Variable.withString(column.$name)],
+    ).getSingleOrNull();
+    if (existing == null) {
+      await m.addColumn(sensorReadings, column);
+    } else if (existing.read<String>('type').toUpperCase() != type ||
+        existing.read<int>('notnull') != 0 ||
+        existing.data['dflt_value'] != null ||
+        existing.read<int>('pk') != 0) {
+      throw StateError('Unexpected schema for sensor_readings.${column.$name}');
+    }
+  }
 
   /// Run rows kept. About two weeks of two runs every 15 minutes.
   static const maxCollectionRuns = 2500;
@@ -208,16 +217,19 @@ class AppDatabase extends _$AppDatabase implements CollectorLocalStore {
       );
 
   /// Waiting for upload to the active network.
-  Expression<bool> _queued($SensorReadingsTable row) {
+  Expression<bool> _queued($SensorReadingsTable row) =>
+      row.synced.equals(false) & _onActiveNetwork(row);
+
+  Expression<bool> _onActiveNetwork($SensorReadingsTable row) {
     final active = AppNetwork.active;
     final here = row.network.equals(active.networkId);
-    return row.synced.equals(false) &
-        (active.isMainnet ? here : here | row.network.isNull());
+    return active.isMainnet ? here : here | row.network.isNull();
   }
 
   @override
   Future<SensorReading?> getLatestReading() {
     return (select(sensorReadings)
+          ..where(_onActiveNetwork)
           ..orderBy([
             (row) => OrderingTerm(
               expression: row.timestamp,

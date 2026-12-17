@@ -131,6 +131,53 @@ void main() {
     return path;
   }
 
+  test(
+    'stationary backoff uses the latest reading on the active network',
+    () async {
+      await take(1001);
+      AppNetwork.activate('mainnet');
+      expect(await db.getLatestReading(), isNull);
+      await take(1002, after: const Duration(minutes: 1));
+      expect((await db.getLatestReading())!.pressureHpa, 1002);
+      AppNetwork.activate('testnet');
+      expect((await db.getLatestReading())!.pressureHpa, 1001);
+    },
+  );
+
+  for (final added in [0, 1, 2, 3]) {
+    test(
+      'retry from v4 after $added added columns preserves the queue',
+      () async {
+        final path = v5File();
+        final raw = sql.sqlite3.open(path);
+        try {
+          for (final name in [
+            'source',
+            'location_source',
+            'location_at',
+          ].skip(added)) {
+            raw.execute('ALTER TABLE sensor_readings DROP COLUMN $name');
+          }
+          raw.execute('PRAGMA user_version = 4');
+        } finally {
+          raw.close();
+        }
+        final upgraded = AppDatabase(NativeDatabase(File(path)));
+        try {
+          final rows = await upgraded.getUnsyncedReadings();
+          expect(rows.single.id, 5);
+          expect(rows.single.source, added == 0 ? isNull : 'service');
+          expect((await upgraded.getLatestReading())!.id, 6);
+          AppNetwork.activate('mainnet');
+          expect(await upgraded.getLatestReading(), isNull);
+          expect(await upgraded.getUnsyncedReadings(), isEmpty);
+        } finally {
+          await upgraded.close();
+        }
+      },
+    );
+  }
+
   for (final interrupted in [false, true]) {
     test(
       'v5 queue stays on testnet after ${interrupted ? "interruption" : "upgrade"}',
