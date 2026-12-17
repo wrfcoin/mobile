@@ -733,7 +733,7 @@ class CollectorNotifier extends Notifier<CollectorState> {
     await Future.wait([
       _repository.db.clearUnsyncedReadings(),
       _repository.db.clearPendingImages(),
-      _repository.db.clearSyncMetadata(sensorReadingsSyncTableName),
+      clearReadingMetadata(_repository.db),
       _repository.db.clearSyncMetadata(staleReadingsNoticeTableName),
     ]);
     state = state.copyWith(

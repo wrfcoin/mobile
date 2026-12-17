@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../services/api/api_client.dart';
 import '../../../../core/constants/api_constants.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../services/crypto/collect_key_store.dart';
 import '../../../../services/crypto/commit_id.dart';
 import '../../../../services/crypto/signed_transfer.dart';
@@ -39,7 +40,16 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
   );
 });
 
-const sensorReadingsSyncTableName = 'sensor_readings';
+// Preserve the original Testnet metadata row on upgrade. The foreground
+// dashboard and the background sync worker use this same network selection.
+const _readingMetadata = 'sensor_readings';
+String get sensorReadingsSyncTableName => AppNetwork.scopedKey(_readingMetadata);
+
+Future<void> clearReadingMetadata(CollectorLocalStore store) async {
+  // Consent applies to the device, including the network not in use.
+  await store.clearSyncMetadata(_readingMetadata);
+  await store.clearSyncMetadata(AppNetwork.mainnetKey(_readingMetadata));
+}
 
 class CollectorRepository {
   final SensorDataSource sensorDataSource;
