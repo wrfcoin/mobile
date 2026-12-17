@@ -3,12 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/network/web_origin.dart';
 import '../../data/models/wallet_model.dart';
 import '../../data/repositories/wallet_repository_impl.dart';
 import '../../domain/recipient_safety.dart';
 
-/// The web page that creates a passkey wallet, and signs and sends for it.
-final Uri passkeyWalletPage = Uri.parse('https://wrfcoin.com/wallet/passkey');
+Uri? get passkeyWalletPage => activeWebOrigin?.resolve('/wallet/passkey');
 
 /// Opens [passkeyWalletPage] in a browser tab inside the app, or failing that in
 /// the browser itself. The page signs and submits on its own: nothing secret
@@ -21,12 +21,14 @@ class PasskeyBrowser {
 
   /// False when nothing on the phone could open the page.
   Future<bool> open() async {
+    final page = passkeyWalletPage;
+    if (page == null) return false;
     for (final mode in const [
       LaunchMode.inAppBrowserView,
       LaunchMode.externalApplication,
     ]) {
       try {
-        if (await launch(passkeyWalletPage, mode: mode)) return true;
+        if (await launch(page, mode: mode)) return true;
       } catch (error) {
         debugPrint('Passkey page did not open (${mode.name}): $error');
       }

@@ -27,7 +27,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>WRFCoin uses your location with barometer readings to submit local weather contributions and calculate testnet rewards.</string>
+	<string>WRFCoin uses your location with barometer readings to submit local weather contributions and calculate rewards.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

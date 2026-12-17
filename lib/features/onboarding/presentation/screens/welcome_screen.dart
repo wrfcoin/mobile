@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/network/app_network.dart';
 import '../../../../core/preferences/app_preferences.dart';
 import '../../../../services/location/location_service.dart';
 import '../../../collector/data/datasources/sensor_data_source.dart';
@@ -298,6 +299,7 @@ class _WalletSlide extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mainnet = AppNetwork.active.isMainnet;
     final theme = Theme.of(context);
     // Scrollable so the slide works on small-height viewports and landscape.
     return SingleChildScrollView(
@@ -329,41 +331,45 @@ class _WalletSlide extends StatelessWidget {
               key: const Key('welcome-create-wallet'),
               onPressed: onCreateWallet,
               icon: const Icon(Icons.add_circle_outline),
-              label: const Text('Create a 12-word wallet'),
+              label: const Text('Create a wallet'),
             ),
           ),
           const SizedBox(height: 6),
           _ChoiceNote(
             noBarometer
-                ? 'Lives on this phone. You write 12 words on paper as your '
-                      'backup.'
-                : 'Lives on this phone, and collects and earns here. You '
-                      'write 12 words on paper as your backup.',
+                ? 'Lives on this phone. You write its recovery words on '
+                      'paper as your backup.'
+                : 'Lives on this phone, and '
+                      '${mainnet ? 'collects' : 'collects and earns'} here. '
+                      'You write its recovery words on paper as your backup.',
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              key: const Key('welcome-use-passkey'),
-              onPressed: onUsePasskey,
-              icon: const Icon(Icons.fingerprint),
-              label: const Text('Use a passkey'),
+          // On mainnet a wallet starts with recovery words.
+          if (!mainnet) ...[
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const Key('welcome-use-passkey'),
+                onPressed: onUsePasskey,
+                icon: const Icon(Icons.fingerprint),
+                label: const Text('Use a passkey'),
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          _ChoiceNote(
-            noBarometer
-                ? 'Unlocks with your fingerprint or face in a browser tab, '
-                      'with no words to write down.'
-                : 'Unlocks with your fingerprint or face in a browser tab, '
-                      'with no words to write down. Collecting on this phone '
-                      'still needs a 12-word wallet.',
-          ),
+            const SizedBox(height: 6),
+            _ChoiceNote(
+              noBarometer
+                  ? 'Unlocks with your fingerprint or face in a browser tab, '
+                        'with no words to write down.'
+                  : 'Unlocks with your fingerprint or face in a browser tab, '
+                        'with no words to write down. Collecting on this phone '
+                        'still needs a wallet with recovery words.',
+            ),
+          ],
           const SizedBox(height: 12),
           TextButton(
             key: const Key('welcome-import-wallet'),
             onPressed: onImportWallet,
-            child: const Text('I already have a 12-word wallet'),
+            child: const Text('I already have recovery words'),
           ),
         ],
       ),

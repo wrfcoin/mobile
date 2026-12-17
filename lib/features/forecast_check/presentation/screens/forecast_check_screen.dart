@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/layout/responsive_layout.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/network/public_read.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/public_read_widgets.dart';
@@ -403,11 +404,14 @@ class _HandInCardState extends ConsumerState<_HandInCard> {
             ),
           ),
         ],
-        const SizedBox(height: 8),
-        const PublicLinkRow(
-          label: 'How to forecast with the kit',
-          url: _forecastingGuide,
-        ),
+        // The guide is for testnet.
+        if (!AppNetwork.active.isMainnet) ...[
+          const SizedBox(height: 8),
+          const PublicLinkRow(
+            label: 'How to forecast with the kit',
+            url: _forecastingGuide,
+          ),
+        ],
       ],
     );
   }

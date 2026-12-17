@@ -1,8 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../services/api/api_client.dart';
 import '../../../../services/crypto/key_manager.dart';
 import '../../../../services/crypto/pq_hybrid.dart';
-import '../../../collector/presentation/providers/station_owner_providers.dart';
+import '../../../collector/data/services/station_ownership_check.dart';
 import '../../data/models/tagged_key_status.dart';
 import '../../data/repositories/wallet_repository_impl.dart';
 import 'wallet_provider.dart';
@@ -38,20 +39,16 @@ final taggedKeyStatusProvider = FutureProvider.autoDispose<TaggedKeyStatus?>(
   },
 );
 
-/// Whether the active wallet is positively known to own a weather station
-/// (`true`), or unknown (`null`, which safely shows the station-owner caution
-/// notice and requires its tick before a PQ upgrade).
-///
-/// Never returns `false` from a mobile-station-only lookup alone, because the
-/// wallet may still own a personal weather station (PWS).
-final pqUpgradeOwnsStationProvider = FutureProvider.autoDispose<bool?>((
-  ref,
-) async {
-  try {
-    final ledger = await ref.watch(ownerStationLedgerProvider.future);
-    if (ledger.isOwner) return true;
-  } catch (_) {
-    // Unknown or no mobile station: stay null so the station-owner tick is kept.
-  }
-  return null;
-});
+/// Whether the active wallet owns a weather station; `null` when that could not
+/// be checked. The upgrade is offered only on `false`, which needs every check
+/// to have answered (see [StationOwnershipCheck]). Refreshing reads again.
+final pqUpgradeOwnsStationProvider = FutureProvider.autoDispose<bool?>(
+  retry: (_, _) => null,
+  (ref) async {
+    final address = await ref.watch(keyManagerProvider).getAddress();
+    if (address == null || address.trim().isEmpty) return null;
+    return StationOwnershipCheck(
+      ref.read(apiClientProvider),
+    ).ownsStation(address);
+  },
+);

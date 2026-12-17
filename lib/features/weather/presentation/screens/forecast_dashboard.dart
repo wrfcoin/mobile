@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/layout/responsive_layout.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/app_clock.dart';
 import '../../../../core/widgets/app_error_widget.dart';
@@ -494,15 +495,15 @@ class WrfUnavailableCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppColors.border),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.cloud_off, size: 18, color: AppColors.textSecondary),
-          SizedBox(width: 8),
+          const Icon(Icons.cloud_off, size: 18, color: AppColors.textSecondary),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               'WRF model forecast unavailable. WRF model output is not being '
-              'published on the testnet yet.',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              'published on ${AppNetwork.active.theNameInText} yet.',
+              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
           ),
         ],

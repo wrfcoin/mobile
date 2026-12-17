@@ -66,7 +66,7 @@ enum RegistrarRefusal {
     'This station can\'t be registered by request. It stays in line for the next batch.',
   ),
   ceiling(
-    'The testnet has reached its phone station limit for now. Your station stays in line.',
+    'The network has reached its phone station limit for now. Your station stays in line.',
   ),
   notRegistered(
     'Register this phone first: turn collection on and tap Collect Now.',

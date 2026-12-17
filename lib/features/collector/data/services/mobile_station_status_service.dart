@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../../../../core/constants/api_constants.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../services/api/api_client.dart';
 import '../../../../services/crypto/station_signing.dart';
 import '../../../../services/storage/local_db.dart';
@@ -32,6 +33,12 @@ class MobileStationStatus {
       'station. Turn collection on, tap Collect Now, and approve once with '
       'your fingerprint or PIN. Nothing uploads until you do.';
 
+  /// The same on mainnet, where no pay is promised.
+  static const notRegisteredMainnetMessage =
+      'One step left before this phone can send readings: register it as a '
+      'weather station. Turn collection on, tap Collect Now, and approve once '
+      'with your fingerprint or PIN. Nothing uploads until you do.';
+
   /// True to `SyncWorker.maxReadingAge`: a reading is kept 50 minutes, then
   /// dropped, whatever the reason it could not upload.
   static const statusUnavailableMessage =
@@ -57,7 +64,10 @@ class MobileStationStatus {
       return 'Station status could not be refreshed. Last known status: $lastKnown; rewards are not confirmed.';
     }
     return switch (phase) {
-      MobileStationPhase.none => notRegisteredMessage,
+      MobileStationPhase.none =>
+        AppNetwork.active.isMainnet
+            ? notRegisteredMainnetMessage
+            : notRegisteredMessage,
       MobileStationPhase.dbOnly ||
       MobileStationPhase.submitted => awaitingActivationMessage,
       MobileStationPhase.onChain => null,
