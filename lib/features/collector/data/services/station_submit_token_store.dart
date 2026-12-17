@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/network/app_network.dart';
 import '../../../../services/crypto/key_manager.dart';
 
 final stationSubmitTokenStoreProvider = Provider<StationSubmitTokenStore>(
@@ -21,6 +22,10 @@ class StationSubmitTokenStore {
   final bool _native;
   static final _station = RegExp(r'^mob-[0-9a-f]{32}$');
   static final _credential = RegExp(r'^[0-9a-f]{64}$');
+
+  /// The station id is the same on both networks; the credential is not.
+  static String _key(String stationId) =>
+      AppNetwork.scopedKey('weather_submit_token:$stationId');
 
   void _admit(String stationId) {
     if (!_native || !_station.hasMatch(stationId)) {
@@ -46,14 +51,14 @@ class StationSubmitTokenStore {
       throw const FormatException('Station credential packet is invalid.');
     }
     await _storage.write(
-      key: 'weather_submit_token:$stationId',
+      key: _key(stationId),
       value: decoded['token'] as String,
     );
   }
 
   Future<String?> read(String stationId) async {
     _admit(stationId);
-    final token = await _storage.read(key: 'weather_submit_token:$stationId');
+    final token = await _storage.read(key: _key(stationId));
     if (token != null && !_credential.hasMatch(token)) {
       throw StateError('Station credential is unavailable.');
     }
@@ -62,6 +67,6 @@ class StationSubmitTokenStore {
 
   Future<void> remove(String stationId) async {
     _admit(stationId);
-    await _storage.write(key: 'weather_submit_token:$stationId', value: null);
+    await _storage.write(key: _key(stationId), value: null);
   }
 }

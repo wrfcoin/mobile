@@ -69,10 +69,31 @@ class KeyManager {
   static const _loginAddressKey = 'wrf_login_address';
   static const canonicalKeyScheme = 'ed25519-slip10';
   static const legacyKeyScheme = 'legacy-secp256k1-sha256';
-  static const _jwtKey = 'wrf_jwt';
-  static const _refreshTokenKey = 'wrf_refresh_token';
-  static const _jwtExpiresAtKey = 'wrf_jwt_expires_at';
-  static const _authWalletSchemeKey = 'wrf_auth_wallet_scheme';
+  static const _jwtBaseKey = 'wrf_jwt';
+  static const _refreshTokenBaseKey = 'wrf_refresh_token';
+  static const _jwtExpiresAtBaseKey = 'wrf_jwt_expires_at';
+  static const _authWalletSchemeBaseKey = 'wrf_auth_wallet_scheme';
+
+  /// A session belongs to the server that issued it, so each network has its
+  /// own. Testnet keeps the original keys: a session saved by an earlier
+  /// version is a testnet session.
+  static String get _jwtKey => AppNetwork.scopedKey(_jwtBaseKey);
+  static String get _refreshTokenKey =>
+      AppNetwork.scopedKey(_refreshTokenBaseKey);
+  static String get _jwtExpiresAtKey =>
+      AppNetwork.scopedKey(_jwtExpiresAtBaseKey);
+  static String get _authWalletSchemeKey =>
+      AppNetwork.scopedKey(_authWalletSchemeBaseKey);
+
+  /// Every network's session keys, for changes of wallet.
+  static final List<String> _allSessionKeys = [
+    for (final key in const [
+      _jwtBaseKey,
+      _refreshTokenBaseKey,
+      _jwtExpiresAtBaseKey,
+      _authWalletSchemeBaseKey,
+    ]) ...[key, AppNetwork.mainnetKey(key)],
+  ];
 
   /// Marks an auth session minted by ed25519 wallet login (backend#1208),
   /// whose JWT `sub` is the chain address.
@@ -119,10 +140,7 @@ class KeyManager {
       _keySchemeKey,
       _loginPrivateKeyKey,
       _loginAddressKey,
-      _jwtKey,
-      _refreshTokenKey,
-      _jwtExpiresAtKey,
-      _authWalletSchemeKey,
+      ..._allSessionKeys,
     ];
     final previous = {
       for (final key in [...walletKeys, _addressKey])
@@ -136,10 +154,8 @@ class KeyManager {
       (_keySchemeKey, keyScheme),
       (_loginPrivateKeyKey, loginPrivateKey ?? privateKey),
       (_loginAddressKey, loginAddress ?? address),
-      (_jwtKey, null),
-      (_refreshTokenKey, null),
-      (_jwtExpiresAtKey, null),
-      (_authWalletSchemeKey, null),
+      // The old wallet's sessions end on both networks.
+      for (final key in _allSessionKeys) (key, null),
       (_addressKey, address),
     ];
     try {

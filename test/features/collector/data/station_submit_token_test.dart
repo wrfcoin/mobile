@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/collector/data/services/station_submit_token_store.dart';
 import 'package:wrfcoin_mobile/services/api/api_client.dart';
 import 'package:wrfcoin_mobile/services/auth/biometric_service.dart';
@@ -10,6 +11,7 @@ import 'package:wrfcoin_mobile/services/crypto/collect_key_store.dart';
 import 'package:wrfcoin_mobile/services/crypto/key_manager.dart';
 
 import '../../../test_helpers/fakes.dart';
+import '../../../test_helpers/signing_networks.dart';
 
 final station = 'mob-${'a' * 32}';
 final otherStation = 'mob-${'b' * 32}';
@@ -45,6 +47,31 @@ class WireAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  test('a station credential is kept per network', () async {
+    addTearDown(AppNetwork.debugReset);
+    AppNetwork.debugOverride(signingNetworks, saved: 'testnet');
+    final storage = InMemoryKeyValueStorage();
+    // Saved by an earlier version: a testnet credential.
+    await storage.write(
+      key: 'weather_submit_token:$station',
+      value: credential,
+    );
+    final store = StationSubmitTokenStore(storage: storage);
+    final mainnetCredential = 'd' * 64;
+
+    AppNetwork.activate('mainnet');
+    expect(await store.read(station), isNull);
+    await store.importPacket(station, packet(station, mainnetCredential));
+    expect(await store.read(station), mainnetCredential);
+
+    AppNetwork.activate('testnet');
+    expect(await store.read(station), credential);
+    await store.remove(station);
+    expect(await store.read(station), isNull);
+    AppNetwork.activate('mainnet');
+    expect(await store.read(station), mainnetCredential);
+  });
+
   test(
     'import binds packet to one station and remove leaves collect key',
     () async {
