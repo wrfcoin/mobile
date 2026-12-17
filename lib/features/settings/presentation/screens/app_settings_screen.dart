@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/layout/responsive_layout.dart';
 import '../../../../core/localization/app_localizations.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/preferences/app_preferences.dart';
 import '../../../../services/crypto/station_signing.dart';
 import '../../../collector/presentation/screens/station_submit_token_screen.dart';
@@ -13,6 +14,7 @@ import '../../../wallet/presentation/emergency_wipe.dart';
 import '../../../wallet/presentation/providers/wallet_provider.dart';
 import '../../../wallet/presentation/widgets/testnet_notice.dart';
 import '../widgets/diagnostics_card.dart';
+import '../widgets/network_widgets.dart';
 
 class AppSettingsScreen extends ConsumerWidget {
   const AppSettingsScreen({super.key});
@@ -28,7 +30,9 @@ class AppSettingsScreen extends ConsumerWidget {
       body: ResponsiveListView(
         maxContentWidth: 760,
         children: [
-          const _SectionHeading('Collecting', first: true),
+          const _SectionHeading('Network', first: true),
+          const NetworkSettingsCard(),
+          const _SectionHeading('Collecting'),
           _EntryCard(
             children: [
               _entry(
@@ -280,8 +284,10 @@ class AppSettingsScreen extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.play_circle_outline),
                 title: const Text('Replay onboarding tour'),
-                subtitle: const Text(
-                  'Show the first-run walkthrough again with wallet, collect, and earnings tips.',
+                subtitle: Text(
+                  AppNetwork.active.isMainnet
+                      ? 'Show the first-run walkthrough again with wallet and collect tips.'
+                      : 'Show the first-run walkthrough again with wallet, collect, and earnings tips.',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () async {
@@ -296,15 +302,22 @@ class AppSettingsScreen extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.info_outline),
                 title: const Text('About'),
-                subtitle: const Text(
-                  'App name, licence, testnet notice and open-source notices.',
+                subtitle: Text(
+                  AppNetwork.active.isMainnet
+                      ? 'App name, licence and open-source notices.'
+                      : 'App name, licence, testnet notice and open-source notices.',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showAboutDialog(
                   context: context,
                   applicationName: 'WRFCoin',
                   applicationLegalese: 'Licensed under MIT OR Apache-2.0.',
-                  children: const [SizedBox(height: 16), TestnetNoticeText()],
+                  children: [
+                    if (!AppNetwork.active.isMainnet) ...const [
+                      SizedBox(height: 16),
+                      TestnetNoticeText(),
+                    ],
+                  ],
                 ),
               ),
             ],

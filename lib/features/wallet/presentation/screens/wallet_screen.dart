@@ -8,11 +8,13 @@ import '../../../../core/feature_flags/build_flags.dart';
 import '../../../../core/feature_flags/feature_flags.dart';
 import '../../../../core/formatting/app_formatters.dart';
 import '../../../../core/layout/responsive_layout.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/preferences/app_preferences.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/wrf_units.dart';
 import '../../../../core/widgets/app_error_widget.dart';
 import '../../../../core/widgets/shimmer_loading.dart';
+import '../../../settings/presentation/widgets/network_widgets.dart';
 import '../../../settings/presentation/widgets/settings_gear_button.dart';
 import '../../data/models/transaction_model.dart';
 import '../providers/passkey_wallet_provider.dart';
@@ -45,7 +47,14 @@ class WalletScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Wallet'),
+        // Keep the badge beside the title when the optional actions narrow the toolbar.
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [Text('Wallet'), SizedBox(width: 10), NetworkBadge()],
+          ),
+        ),
         actions: [
           if (flags.enableAnalyticsDashboard)
             Semantics(
@@ -599,7 +608,7 @@ class _BackupReminderCard extends StatelessWidget {
   }
 }
 
-/// The way to a passkey wallet, which lives on wrfcoin.com. A saved address
+/// The way to a passkey wallet, which lives on the network website. A saved address
 /// reads as view only, never as a wallet this app can use.
 class _PasskeyWalletEntry extends ConsumerWidget {
   const _PasskeyWalletEntry();
@@ -615,7 +624,9 @@ class _PasskeyWalletEntry extends ConsumerWidget {
         title: const Text('Passkey wallet'),
         subtitle: Text(
           saved == null
-              ? 'Opens wrfcoin.com in a browser tab'
+              ? AppNetwork.active.isMainnet
+                    ? 'View one you already have'
+                    : 'Open Testnet in a browser tab'
               : 'View only · ${saved.substring(0, 6)}…'
                     '${saved.substring(saved.length - 4)}',
         ),

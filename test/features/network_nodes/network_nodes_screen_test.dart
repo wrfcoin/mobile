@@ -2,10 +2,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/core/network/public_read.dart';
 import 'package:wrfcoin_mobile/features/network_nodes/data/repositories/network_nodes_repository.dart';
 import 'package:wrfcoin_mobile/features/network_nodes/presentation/screens/network_nodes_screen.dart';
 
+import '../../test_helpers/signing_networks.dart';
 import '../../test_helpers/stub_http_adapter.dart';
 import 'network_nodes_fixtures.dart';
 
@@ -32,6 +34,19 @@ Future<StubHttpAdapter> _pump(
 }
 
 void main() {
+  tearDown(AppNetwork.debugReset);
+  for (final network in ['mainnet', 'testnet']) {
+    testWidgets('the node link stays on $network', (tester) async {
+      AppNetwork.debugOverride(signingNetworks, saved: network);
+      await _pump(tester, (_) => (200, loadedNodes));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('https://$network.wrfcoin.com/downloads'),
+        findsOneWidget,
+      );
+    });
+  }
+
   testWidgets('shows a loading state before the answer', (tester) async {
     await _pump(tester, (_) => (200, loadedNodes));
     expect(find.text('Reading the chain…'), findsOneWidget);

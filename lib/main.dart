@@ -8,6 +8,8 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'app.dart';
 import 'bootstrap/app_overrides.dart';
 import 'core/constants/api_constants.dart';
+import 'core/network/app_network.dart';
+import 'core/network/network_preferences.dart';
 import 'services/observability/crash_reporter.dart';
 import 'services/background/sensor_worker.dart';
 import 'services/crypto/wallet_vault.dart';
@@ -16,6 +18,10 @@ import 'services/referral/referral_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting();
+
+  // The network (testnet or mainnet) is chosen once per process, before any
+  // client, cache or signer exists; a switch saves the choice and closes the app.
+  final network = await NetworkPreferences.load();
 
   // Fail before constructing a network client when a release lacks a usable
   // explicitly selected API endpoint (#264). DNS is checked at build preflight.
@@ -26,6 +32,19 @@ Future<void> main() async {
     throw StateError(
       'FATAL: release build has no usable API_BASE_URL: $releaseUrlProblem',
     );
+  }
+  final mainnet = AppNetwork.catalog.mainnet;
+  final mainnetUrlProblem = mainnet == null
+      ? null
+      : ApiConstants.releaseUrlProblem(mainnet.apiBaseUrl);
+  if (kReleaseMode && mainnetUrlProblem != null) {
+    throw StateError(
+      'FATAL: release build has no usable MAINNET_API_BASE_URL: $mainnetUrlProblem',
+    );
+  }
+  final networkProblem = networkProfileProblem(network);
+  if (kReleaseMode && networkProblem != null) {
+    throw StateError('FATAL: release build network settings: $networkProblem');
   }
 
   await initializeBackgroundWork();

@@ -1,0 +1,149 @@
+{
+ "source": "pymap3d 3.1.0 geodetic2aer (WGS84)",
+ "cases": [
+  {
+   "name": "overhead",
+   "observer": [
+    37.8,
+    -122.4,
+    0
+   ],
+   "target": [
+    37.8,
+    -122.4,
+    10000
+   ],
+   "azimuth": 0.0,
+   "elevation": 90.0,
+   "range": 10000.0
+  },
+  {
+   "name": "east 20 km FL350",
+   "observer": [
+    37.8,
+    -122.4,
+    0
+   ],
+   "target": [
+    37.8,
+    -122.173,
+    10668
+   ],
+   "azimuth": 89.930435,
+   "elevation": 27.975427,
+   "range": 22674.947
+  },
+  {
+   "name": "north 50 km",
+   "observer": [
+    51.5,
+    -0.1,
+    0
+   ],
+   "target": [
+    51.95,
+    -0.1,
+    11000
+   ],
+   "azimuth": 0.0,
+   "elevation": 12.155683,
+   "range": 51304.119
+  },
+  {
+   "name": "south hemisphere",
+   "observer": [
+    -33.9,
+    151.2,
+    0
+   ],
+   "target": [
+    -34.2,
+    150.9,
+    9000
+   ],
+   "azimuth": 219.689335,
+   "elevation": 11.539849,
+   "range": 44252.011
+  },
+  {
+   "name": "antimeridian",
+   "observer": [
+    -16.7,
+    -179.9,
+    0
+   ],
+   "target": [
+    -16.6,
+    179.8,
+    7000
+   ],
+   "azimuth": 289.03154,
+   "elevation": 11.520743,
+   "range": 34597.822
+  },
+  {
+   "name": "far low, below horizon",
+   "observer": [
+    40.0,
+    -75.0,
+    0
+   ],
+   "target": [
+    42.5,
+    -72.0,
+    3000
+   ],
+   "azimuth": 41.184744,
+   "elevation": -1.224746,
+   "range": 374579.45
+  },
+  {
+   "name": "high latitude",
+   "observer": [
+    69.6,
+    18.9,
+    0
+   ],
+   "target": [
+    69.9,
+    19.5,
+    11500
+   ],
+   "azimuth": 34.432724,
+   "elevation": 15.576726,
+   "range": 42342.355
+  },
+  {
+   "name": "observer raised",
+   "observer": [
+    39.7,
+    -105.0,
+    1600
+   ],
+   "target": [
+    39.9,
+    -104.7,
+    4000
+   ],
+   "azimuth": 49.067235,
+   "elevation": 3.888186,
+   "range": 34058.743
+  },
+  {
+   "name": "equator west",
+   "observer": [
+    0.0,
+    -78.5,
+    2800
+   ],
+   "target": [
+    0.3,
+    -78.9,
+    10000
+   ],
+   "azimuth": 306.686108,
+   "elevation": 7.130909,
+   "range": 56045.802
+  }
+ ]
+}

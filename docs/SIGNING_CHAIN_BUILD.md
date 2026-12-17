@@ -3,9 +3,33 @@
 Set `--dart-define=WRFCOIN_CHAIN_ID=<confirmed-chain-id>` on every release or profile
 build, including direct Flutter builds. Unset or empty values fail constant
 evaluation; there is no release or profile fallback. Fastlane requires `WRFCOIN_CHAIN_ID`
-and checks that it is a positive JavaScript-safe integer. The network define
+to be the exact Testnet ID `777` or `888`, even with a Mainnet default. The network define
 still defaults to `testnet`. Confirm both values against the selected deployment.
 Debug builds retain their development default.
+
+## Fastlane network selection
+
+The app always includes Testnet. Set the repository variable
+`WRFCOIN_CHAIN_ID` to the test chain ID (`888` for public Testnet).
+The separate mainnet profile uses the app's `111` default.
+
+| Intended release | DEFAULT_NETWORK | MAINNET_API_BASE_URL | REQUIRE_MAINNET |
+|---|---|---|---|
+| Testnet only | testnet | unset | false |
+| Both, new users on Testnet | testnet | mainnet HTTPS API ending in /api | true |
+| Both, new users on Mainnet | mainnet | mainnet HTTPS API ending in /api | true |
+
+Set these repository variables before dispatch. For local Fastlane runs use the
+same environment names. The default remains testnet when unset. REQUIRE_MAINNET
+defaults to false. Set it to true for a dual-network build so a missing URL
+stops preflight even when Testnet is the default. The same validation and
+settings apply to IPA and app bundle builds. The choice saved by a user takes
+precedence over the build default.
+
+Run `ruby scripts/test-release-network.rb` for the offline argument checks.
+These stub the existing DNS and pin validation commands and do not build an app.
+
+## Offline build checks
 
 Run `bash scripts/test-release-chain-define.sh` to compile the real signing
 domain: unset and empty release/profile values must fail; explicit test chain values

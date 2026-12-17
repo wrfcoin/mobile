@@ -16,6 +16,7 @@ import '../../../../services/security/screen_security_service.dart';
 import '../../../../services/security/secure_clipboard_service.dart';
 import '../providers/transactions_provider.dart';
 import '../providers/wallet_provider.dart';
+import '../widgets/recovery_word_list.dart';
 
 class CreateWalletScreen extends ConsumerStatefulWidget {
   const CreateWalletScreen({
@@ -41,6 +42,8 @@ class _CreateWalletScreenState extends ConsumerState<CreateWalletScreen>
   WalletCredentials? _credentials;
   List<int> _verificationIndexes = const [];
   final Map<int, TextEditingController> _verificationControllers = {};
+  bool _generating = false;
+  int _wordCount = WalletSetupService.defaultWordCount;
   bool _generated = false;
   bool _saving = false;
   bool _generationFailed = false;
@@ -94,7 +97,9 @@ class _CreateWalletScreenState extends ConsumerState<CreateWalletScreen>
   }
 
   Future<void> _generateWallet() async {
+    if (_generating) return;
     setState(() {
+      _generating = true;
       _generated = false;
       _generationFailed = false;
       _hiddenByUser = false;
@@ -103,7 +108,7 @@ class _CreateWalletScreenState extends ConsumerState<CreateWalletScreen>
 
     try {
       final service = ref.read(walletSetupServiceProvider);
-      final credentials = await service.generateWallet();
+      final credentials = await service.generateWallet(words: _wordCount);
       final words = credentials.mnemonic.split(RegExp(r'\s+'));
       final indexes = service.pickVerificationIndexes(words.length, count: 3);
 
@@ -135,7 +140,17 @@ class _CreateWalletScreenState extends ConsumerState<CreateWalletScreen>
       setState(() {
         _generationFailed = true;
       });
+    } finally {
+      if (mounted) setState(() => _generating = false);
     }
+  }
+
+  /// Switches between 24 and 12 words. Words already on screen belong to an
+  /// unsaved wallet of the other length, so they are replaced.
+  Future<void> _chooseWordCount(int words) async {
+    final replace = _generated;
+    setState(() => _wordCount = words);
+    if (replace) await _generateWallet();
   }
 
   Future<void> _copyPhrase() async {
@@ -298,9 +313,27 @@ class _CreateWalletScreenState extends ConsumerState<CreateWalletScreen>
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
-              onPressed: _saving ? null : _generateWallet,
+              onPressed: _saving || _generating ? null : _generateWallet,
               icon: const Icon(Icons.auto_fix_high),
               label: const Text('Generate Wallet'),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Your wallet gets $_wordCount recovery words to write down.',
+              key: const Key('create-wallet-word-count'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+            TextButton(
+              key: const Key('create-wallet-switch-length'),
+              onPressed: _saving || _generating
+                  ? null
+                  : () => _chooseWordCount(_wordCount == 24 ? 12 : 24),
+              child: Text(
+                _wordCount == 24
+                    ? 'Use 12 words instead'
+                    : 'Use 24 words (recommended)',
+              ),
             ),
             if (_generationFailed) ...[
               const SizedBox(height: 12),
@@ -311,9 +344,9 @@ class _CreateWalletScreenState extends ConsumerState<CreateWalletScreen>
             ],
             if (_generated && credentials != null) ...[
               const SizedBox(height: 24),
-              const Text(
-                'Recovery phrase (12 words)',
-                style: TextStyle(fontWeight: FontWeight.w600),
+              Text(
+                'Recovery phrase (${mnemonicWords.length} words)',
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 4),
               const Text(
@@ -331,7 +364,11 @@ class _CreateWalletScreenState extends ConsumerState<CreateWalletScreen>
               else if (_hiddenByUser)
                 const _PhrasePlaceholder('Recovery phrase hidden')
               else
-                _PhraseWords(words: mnemonicWords),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: _phraseBoxDecoration(context),
+                  child: RecoveryWordList(words: mnemonicWords),
+                ),
               const SizedBox(height: 12),
               Wrap(
                 alignment: WrapAlignment.end,
@@ -369,6 +406,8 @@ class _CreateWalletScreenState extends ConsumerState<CreateWalletScreen>
                   padding: const EdgeInsets.only(bottom: 12),
                   child: TextField(
                     controller: _verificationControllers[index],
+                    autocorrect: false,
+                    enableSuggestions: false,
                     decoration: InputDecoration(
                       labelText: 'Word #${index + 1}',
                     ),
@@ -399,13 +438,6 @@ class _CreateWalletScreenState extends ConsumerState<CreateWalletScreen>
                 ),
               ),
             ],
-            if (mnemonicWords.length != 12 && mnemonicWords.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Text(
-                'Warning: generated phrase is not 12 words.',
-                style: TextStyle(color: AppColors.warning),
-              ),
-            ],
           ],
         ),
       ),
@@ -422,34 +454,6 @@ BoxDecoration _phraseBoxDecoration(BuildContext context) {
     borderRadius: BorderRadius.circular(8),
     border: Border.all(color: light ? AppColors.lightBorder : AppColors.border),
   );
-}
-
-class _PhraseWords extends StatelessWidget {
-  const _PhraseWords({required this.words});
-
-  final List<String> words;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: _phraseBoxDecoration(context),
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 8,
-        children: [
-          for (var i = 0; i < words.length; i++)
-            SizedBox(
-              width: 120,
-              child: Text(
-                '${i + 1}. ${words[i]}',
-                style: const TextStyle(height: 1.5, fontFamily: 'monospace'),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 class _PhrasePlaceholder extends StatelessWidget {

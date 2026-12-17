@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show kReleaseMode;
 
+import '../network/app_network.dart';
+
 class ApiConstants {
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -22,8 +24,12 @@ class ApiConstants {
     return releaseMode ? '' : debugDefaultBaseUrl;
   }
 
-  static String get effectiveBaseUrl =>
-      resolveBaseUrl(configuredUrl: baseUrl, releaseMode: kReleaseMode);
+  /// The active network's API base ([AppNetwork]): `API_BASE_URL` on
+  /// testnet, `MAINNET_API_BASE_URL` on mainnet.
+  static String get effectiveBaseUrl => resolveBaseUrl(
+    configuredUrl: AppNetwork.active.apiBaseUrl,
+    releaseMode: kReleaseMode,
+  );
 
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 30);
@@ -207,6 +213,9 @@ class ApiConstants {
       '${creditAfter == null ? '' : '&creditAfter=$creditAfter'}';
   static const String walletSend = '/wallet/send';
   static const String walletSendPrivate = '/wallet/send-private';
+  static String walletTaggedKeyStatus(String address) =>
+      '/wallet/$address/tagged-key';
+  static const String walletTaggedKeyUpgrade = '/wallet/tagged-key/upgrade';
   static const String walletStealthAddress = '/privacy/stealth-address';
   static const String gasSponsor = '/gas/sponsor';
   static const String submitUserOp = '/chain/submit-userop';
@@ -262,6 +271,15 @@ class ApiConstants {
   static const String mobileStationChallenge =
       '/weather/stations/mobile/challenge';
   static const String mobileStationRegister = '/weather/stations/mobile';
+
+  /// Phone station registrar (core4 `station_registrar_key`; backend
+  /// station-registrar-routes.ts). POST the owner-signed row; GET one status.
+  static const String stationRegistrarRequests = '/station-registrar/requests';
+  static String stationRegistrarRequest(String stationId) =>
+      '/station-registrar/requests/$stationId';
+
+  /// Public network status; its `upgrades.active` names the active features.
+  static const String publicNetworkStatus = '/public/network-status';
   static const String sensorReading = '/sensors/reading';
 
   // Weather
@@ -293,6 +311,9 @@ class ApiConstants {
   // Stations
   static const String oracleStations = '/oracle/stations';
   static const String weatherStations = '/weather/stations';
+
+  /// The signed-in wallet's own stations.
+  static const String myStations = '/weather/stations/mine';
 
   // Operator profiles
   static String operatorProfile(String walletAddress) =>

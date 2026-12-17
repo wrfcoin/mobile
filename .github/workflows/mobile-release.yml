@@ -29,6 +29,12 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  DEFAULT_NETWORK: ${{ vars.DEFAULT_NETWORK || 'testnet' }}
+  MAINNET_API_BASE_URL: ${{ vars.MAINNET_API_BASE_URL }}
+  REQUIRE_MAINNET: ${{ vars.REQUIRE_MAINNET || 'false' }}
+  WRFCOIN_CHAIN_ID: ${{ vars.WRFCOIN_CHAIN_ID }}
+
 jobs:
   preflight:
     runs-on: ubuntu-latest
@@ -61,7 +67,9 @@ jobs:
           WRFCOIN_API_BASE_URL: ${{ vars.WRFCOIN_API_BASE_URL || secrets.WRFCOIN_API_BASE_URL }}
         run: bash scripts/validate-release-api-host.sh "$WRFCOIN_API_BASE_URL"
 
-      - name: Validate release context
+      - name: Check network settings offline
+        run: ruby scripts/test-release-network.rb
+      - name: Verify release context
         run: bundle exec fastlane validate_release_context
 
       - name: Verify beta release pipeline

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../core/network/app_network.dart';
 import '../auth/biometric_service.dart';
 import '../auth/login_attempt_guard.dart';
 
@@ -229,6 +230,57 @@ class KeyManager {
     final login = await _storage.read(key: _loginAddressKey);
     if (address == null || login == null || login.isEmpty) return null;
     return login.toLowerCase() == address.toLowerCase() ? null : login;
+  }
+
+  final _fallbackBlocked = <String>{};
+
+  String _signingHistoryKey(String address) {
+    final network = AppNetwork.active;
+    return 'wrf_signing_v1:${network.networkId}:${network.chainId}:${address.trim().toLowerCase()}';
+  }
+
+  /// Independent markers keep a late classical response from undoing an
+  /// upgrade. No secret, public key or server response is persisted here.
+  Future<void> recordSigningMode(
+    String address, {
+    required bool classical,
+  }) async {
+    final key = _signingHistoryKey(address);
+    try {
+      if (!classical) {
+        await blockClassicalFallback(address);
+      } else if (await _storage.read(key: key) == null) {
+        await _storage.write(key: key, value: 'classical');
+      }
+    } catch (_) {
+      // A live response still works. Never use uncertain local evidence.
+      _fallbackBlocked.add(key);
+    }
+  }
+
+  /// Reserve before submitting an upgrade, including when the reply is lost.
+  Future<void> blockClassicalFallback(String address) async {
+    final key = _signingHistoryKey(address);
+    _fallbackBlocked.add(key);
+    try {
+      await _storage.write(key: '$key:upgrade', value: 'seen');
+    } catch (_) {
+      // If the deny marker failed, invalidate any previous positive evidence.
+      await _storage.write(key: key, value: null);
+      rethrow;
+    }
+  }
+
+  Future<bool> permitsClassicalFallback(String address) async {
+    final key = _signingHistoryKey(address);
+    try {
+      return await _storage.read(key: key) == 'classical' &&
+          await _storage.read(key: '$key:upgrade') == null &&
+          !_fallbackBlocked.contains(key) &&
+          _signingHistoryKey(address) == key;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Returns the private key after biometric authentication.

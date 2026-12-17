@@ -52,7 +52,8 @@ const _clipboardChannel = MethodChannel(
 /// Deterministic generation: the test vector, verification words 1, 6, 12.
 class _FixedWalletSetupService extends WalletSetupService {
   @override
-  Future<WalletCredentials> generateWallet() => importFromMnemonic(_mnemonic);
+  Future<WalletCredentials> generateWallet({int words = 24}) =>
+      importFromMnemonic(_mnemonic);
 
   @override
   List<int> pickVerificationIndexes(int length, {required int count, random}) =>

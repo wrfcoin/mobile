@@ -98,9 +98,9 @@ class _RoleEarningsBoardState extends ConsumerState<RoleEarningsBoard> {
                   ),
                 )
               : board?.status == EarningsStatus.unsupported
-              ? const Center(
+              ? Center(
                   child: Padding(
-                    padding: EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(16),
                     child: Text(
                       kNodePaymentsNotice,
                       textAlign: TextAlign.center,

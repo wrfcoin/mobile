@@ -53,10 +53,12 @@
           "features": {
             "stationOwnerConsent": true,
             "stationOwnerActions": true,
-            "stationActiveRewardGate": false
+            "stationActiveRewardGate": false,
+            "stationSubmitterKey": false
           },
           "observedAtHeight": 500,
-          "settledHeight": 480
+          "settledHeight": 480,
+          "submitterKey": null
         }
       }
     },
@@ -92,10 +94,12 @@
           "features": {
             "stationOwnerConsent": true,
             "stationOwnerActions": true,
-            "stationActiveRewardGate": false
+            "stationActiveRewardGate": false,
+            "stationSubmitterKey": false
           },
           "observedAtHeight": 500,
-          "settledHeight": 480
+          "settledHeight": 480,
+          "submitterKey": null
         }
       }
     },
@@ -133,10 +137,12 @@
           "features": {
             "stationOwnerConsent": true,
             "stationOwnerActions": true,
-            "stationActiveRewardGate": false
+            "stationActiveRewardGate": false,
+            "stationSubmitterKey": false
           },
           "observedAtHeight": 500,
-          "settledHeight": 480
+          "settledHeight": 480,
+          "submitterKey": null
         }
       }
     },
@@ -163,10 +169,12 @@
           "features": {
             "stationOwnerConsent": true,
             "stationOwnerActions": true,
-            "stationActiveRewardGate": false
+            "stationActiveRewardGate": false,
+            "stationSubmitterKey": false
           },
           "observedAtHeight": 500,
-          "settledHeight": 480
+          "settledHeight": 480,
+          "submitterKey": null
         }
       }
     },

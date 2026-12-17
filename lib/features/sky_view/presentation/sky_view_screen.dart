@@ -11,24 +11,65 @@ import '../../weather/data/weather_location_resolver.dart';
 import '../../weather/domain/models/coarse_location.dart';
 import '../data/bright_stars.dart';
 import '../data/catalog_license.dart';
+import '../data/sky_aircraft_source.dart';
+import '../data/sky_satellites.dart';
 import '../data/sky_catalog.dart';
+import '../data/sky_precise_location.dart';
 import '../data/sky_sensors.dart';
 import '../data/sky_star_catalog.dart';
 import '../domain/sky_accuracy.dart';
+import '../domain/sky_aircraft_position.dart';
 import '../domain/sky_astronomy.dart';
 import '../domain/sky_attitude.dart';
 import '../domain/sky_frame.dart';
 import '../domain/sky_horizon.dart';
 import '../domain/sky_moon.dart';
 import '../domain/sky_projection.dart';
+import '../domain/sky_satellite_position.dart';
 import '../domain/wmm.dart';
+import 'sky_aircraft_tracker.dart';
 import 'sky_map_painter.dart';
+import 'sky_satellite_tracker.dart';
 import 'sky_star_layer.dart';
 
 const _alignAzimuthKey = 'sky_view.align_azimuth';
 const _alignAltitudeKey = 'sky_view.align_altitude';
 const _declinationKey = 'sky_view.declination_override';
 const _constellationsKey = 'sky_view.constellations';
+const _aircraftKey = 'sky_view.aircraft';
+const _aircraftNoticeKey = 'sky_view.aircraft_notice_v1';
+
+/// Shown once, before the first aircraft request, and in "About this map".
+const aircraftPrivacyNotice =
+    'Live aircraft come from adsb.lol, a free public flight-tracking '
+    'service. While this layer is on and the map is open, the phone asks '
+    'adsb.lol every 15 seconds for planes within 40 nautical miles of your '
+    'rough location (rounded to 0.1°, about 11 km). adsb.lol sees that rounded '
+    'location and your network address, as any website would. Your exact '
+    'position is never sent. If you allow precise location, the phone uses it '
+    'only to point at planes; it is not sent or saved. Nothing is sent to '
+    'WRFCoin. Turn the layer off to stop all requests.';
+
+/// Under the aircraft status when planes are placed from the rough cell.
+const aircraftApproximateNote =
+    'Approximate directions: without precise location, planes are placed '
+    'from your rough area, so a nearby one can be tens of degrees off.';
+
+const _satellitesKey = 'sky_view.satellites';
+const _satelliteNoticeKey = 'sky_view.satellite_notice_v1';
+
+/// Shown once, before the first orbit download, and in "About this map".
+const satellitePrivacyNotice =
+    'Satellites are worked out on this phone from orbit data published by '
+    'CelesTrak, a free public service. While this layer is on, the phone '
+    'downloads the orbits of about 170 bright satellites and space stations, '
+    'at most once every 2 hours. The download names no location. CelesTrak '
+    'sees your network address, as any website would. Nothing is sent to '
+    'WRFCoin. Turn the layer off to stop all downloads.';
+
+/// ODbL 1.0 asks for attribution wherever the data is shown.
+const aircraftAttribution =
+    'Aircraft data: adsb.lol, available under the Open Database License (ODbL) 1.0.';
 
 /// A sensor silent for longer than this no longer describes where the phone is.
 const _staleAfter = Duration(seconds: 4);
@@ -82,6 +123,33 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
   SkyFrame? _frame;
   bool _showConstellations = true;
 
+  // Aircraft. Off unless the person turns them on.
+  late final SkyAircraftTracker _tracker;
+  bool _showAircraft = false, _aircraftNoticeSeen = false;
+
+  /// Set once the person uses the switch, so a slow settings load cannot
+  /// undo their choice.
+  bool _aircraftTouched = false;
+
+  // Satellites. Off unless the person turns them on.
+  late final SkySatelliteTracker _satTracker;
+  bool _showSatellites = false,
+      _satelliteNoticeSeen = false,
+      _satellitesTouched = false;
+  List<SkySatelliteFix> _satellites = const [];
+  List<SkyAircraftFix> _aircraft = const [];
+
+  /// When the precise fix was last asked for; null while the layer is off.
+  DateTime? _preciseAskedAt;
+  int _preciseGeneration = 0;
+
+  /// The precise read in flight, cancelled as soon as polling stops.
+  SkyPreciseRead? _preciseRead;
+
+  /// False while another route (a page, dialog or sheet) covers the map with
+  /// the app still in the foreground.
+  bool _routeVisible = true;
+
   // Location.
   WeatherLocationRequest? _locationRequest;
   CoarseLocation? _cell;
@@ -116,6 +184,15 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
   void initState() {
     super.initState();
     registerSkyCatalogLicense();
+    _tracker = SkyAircraftTracker(
+      ref.read(skyAircraftSourceProvider),
+      _now,
+      ref.read(skyAircraftCooldownStoreProvider),
+    )..addListener(_onAircraft);
+    _satTracker = SkySatelliteTracker(
+      ref.read(skySatelliteLoaderProvider),
+      _now,
+    )..addListener(_onSatellites);
     WidgetsBinding.instance.addObserver(this);
     unawaited(_loadCalibration());
     unawaited(_loadStars());
@@ -125,11 +202,26 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = ModalRoute.isCurrentOf(context) ?? true;
+    if (visible == _routeVisible) return;
+    _routeVisible = visible;
+    // After this build: the tracker notifies, which sets state.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(_syncAircraft);
+    });
+  }
+
+  @override
   void dispose() {
     _generation++;
     _locationRequest?.cancel();
     _stopSensors();
     _clockTimer?.cancel();
+    _stopPreciseRead();
+    _tracker.dispose();
+    _satTracker.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
     _pose.dispose();
@@ -169,6 +261,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
           _fixes = const [];
         }
     }
+    _syncAircraft();
     if (mounted) setState(() {});
   }
 
@@ -183,6 +276,7 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
         _clearAttitude();
       }
       _refreshFixes();
+      _syncAircraft();
       setState(() {});
     });
   }
@@ -455,6 +549,162 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
     _fixesAt = null;
     _refreshFixes();
     _publishPose();
+    _syncAircraft();
+  }
+
+  // --- Aircraft ----------------------------------------------------------
+
+  /// Starts or stops polling to match the switch, the lifecycle and the cell,
+  /// and places the latest positions for now.
+  void _syncAircraft() {
+    // Never a request before the notice was accepted, whatever the stored
+    // switch says.
+    _tracker.update(
+      enabled: _showAircraft && _aircraftNoticeSeen,
+      active: _active && _routeVisible,
+      cell: _cell,
+    );
+    if (_tracker.polling) {
+      _readPrecise();
+    } else {
+      // The tracker dropped the fix; a later start reads a fresh one.
+      _stopPreciseRead();
+    }
+    _aircraft = _tracker.place();
+    _satTracker.update(
+      enabled: _showSatellites && _satelliteNoticeSeen,
+      active: _active && _routeVisible,
+      cell: _cell,
+    );
+    _satellites = _satTracker.place();
+  }
+
+  void _onSatellites() {
+    if (!mounted) return;
+    setState(() => _satellites = _satTracker.place());
+  }
+
+  Future<void> _toggleSatellites() async {
+    if (!_showSatellites && !_satelliteNoticeSeen) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Show satellites?'),
+          content: const SingleChildScrollView(
+            child: Text('$satellitePrivacyNotice\n\n$satelliteAttribution'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Not now'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Show satellites'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || accepted != true) return;
+      _satelliteNoticeSeen = true;
+    }
+    setState(() {
+      _satellitesTouched = true;
+      _showSatellites = !_showSatellites;
+      _syncAircraft();
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_satellitesKey, _showSatellites);
+      await prefs.setBool(_satelliteNoticeKey, _satelliteNoticeSeen);
+    } catch (_) {
+      // No store on this platform: the choice lasts for this session only.
+    }
+  }
+
+  void _onAircraft() {
+    if (!mounted) return;
+    if (_tracker.polling) _readPrecise();
+    setState(() => _aircraft = _tracker.place());
+  }
+
+  /// Asks for the phone's precise fix at most once a minute while the
+  /// aircraft layer is polling. Only the tracker's placement sees it; the
+  /// request to adsb.lol takes the cell alone.
+  void _readPrecise() {
+    final now = _now();
+    final asked = _preciseAskedAt;
+    if (asked != null &&
+        !now.isBefore(asked) &&
+        now.difference(asked) < const Duration(minutes: 1)) {
+      return;
+    }
+    _preciseAskedAt = now;
+    _preciseRead?.cancel();
+    final generation = ++_preciseGeneration;
+    final read = _preciseRead = ref
+        .read(skyPreciseLocationSourceProvider)
+        .read();
+    unawaited(
+      read.result.then((fix) {
+        if (!mounted || generation != _preciseGeneration || !_tracker.polling) {
+          return;
+        }
+        _preciseRead = null;
+        _tracker.precise = fix;
+      }),
+    );
+  }
+
+  /// Stops any precise read in flight (the platform request with it) and
+  /// ignores whatever it would still deliver.
+  void _stopPreciseRead() {
+    _preciseGeneration++;
+    _preciseAskedAt = null;
+    _preciseRead?.cancel();
+    _preciseRead = null;
+  }
+
+  Future<void> _toggleAircraft() async {
+    if (!_showAircraft && !_aircraftNoticeSeen) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Show live aircraft?'),
+          content: const SingleChildScrollView(
+            child: Text('$aircraftPrivacyNotice\n\n$aircraftAttribution'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Not now'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Show aircraft'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || accepted != true) return;
+      _aircraftNoticeSeen = true;
+    }
+    setState(() {
+      _aircraftTouched = true;
+      _showAircraft = !_showAircraft;
+      _syncAircraft();
+    });
+    unawaited(_saveAircraft());
+  }
+
+  Future<void> _saveAircraft() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_aircraftKey, _showAircraft);
+      await prefs.setBool(_aircraftNoticeKey, _aircraftNoticeSeen);
+    } catch (_) {
+      // No store on this platform: the choice lasts for this session only.
+    }
   }
 
   // --- Stars -------------------------------------------------------------
@@ -493,6 +743,19 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
       setState(() {
         _declinationOverride = prefs.getDouble(_declinationKey);
         _showConstellations = prefs.getBool(_constellationsKey) ?? true;
+        if (!_aircraftTouched) {
+          _aircraftNoticeSeen = prefs.getBool(_aircraftNoticeKey) ?? false;
+          // Never on without the notice having been shown.
+          _showAircraft =
+              _aircraftNoticeSeen && (prefs.getBool(_aircraftKey) ?? false);
+          _syncAircraft();
+        }
+        if (!_satellitesTouched) {
+          _satelliteNoticeSeen = prefs.getBool(_satelliteNoticeKey) ?? false;
+          _showSatellites =
+              _satelliteNoticeSeen && (prefs.getBool(_satellitesKey) ?? false);
+          _syncAircraft();
+        }
         if (azimuth != null && altitude != null) {
           _alignment = SkyAlignment(azimuth, altitude);
         }
@@ -573,6 +836,18 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
     final tap = details.localPosition;
     // A named object under the finger wins, then a constellation's name, then
     // the dots, then a named object a little further away.
+    if (!_aligning) {
+      final plane = skyAircraftAt(tap, _aircraft, pose, _mapSize);
+      if (plane != null) {
+        _aircraftDetails(plane);
+        return;
+      }
+      final satellite = skySatelliteAt(tap, _satellites, pose, _mapSize);
+      if (satellite != null) {
+        _satelliteDetails(satellite);
+        return;
+      }
+    }
     final close = skyObjectAt(tap, _fixes, pose, _mapSize, reach: 20);
     if (close != null) {
       _select(close);
@@ -603,6 +878,90 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
     }
     final fix = skyObjectAt(tap, _fixes, pose, _mapSize);
     if (fix != null) _select(fix);
+  }
+
+  void _aircraftDetails(SkyAircraftFix fix) {
+    final r = fix.report;
+    final age =
+        _now().difference(_tracker.snapshot?.receivedAt ?? _now()) +
+        r.positionAge;
+    final precise = _tracker.usesPrecise;
+    final direction = precise
+        ? 'Direction is worked out on this phone from your precise location, '
+              'which is not sent or saved.'
+        : 'Direction is approximate: it is worked out from your rough '
+              '(about 11 km) location, so a plane close by can be tens of '
+              'degrees off; one far away, a few.';
+    final lines = [
+      'Altitude: ${skyAircraftLabel(fix).split(' ').skip(1).join(' ')} '
+          '(${r.geometric ? 'GPS' : 'pressure'})',
+      if (r.track case final track?)
+        'Heading: ${track.round()}° (${_compass[((track + 22.5) % 360 ~/ 45) % 8]})',
+      if (r.groundSpeed case final speed?) 'Speed: ${speed.round()} knots',
+      '${precise ? 'Seen from here' : 'Seen from your area'}: '
+          '${fix.look.azimuth.round()}° around, '
+          '${fix.look.elevation.round()}° up, '
+          '${(fix.look.range / 1000).round()} km away',
+      'Position ${age.inSeconds} s old'
+          '${fix.stale ? ', shown where last heard' : ''}',
+      'ICAO address: ${r.hex.toUpperCase()}',
+    ];
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(r.callsign ?? 'Aircraft'),
+        content: SingleChildScrollView(
+          child: Text(
+            '${lines.join('\n')}\n\n$direction\n\n$aircraftAttribution',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _satelliteDetails(SkySatelliteFix fix) {
+    final s = fix.satellite;
+    final now = _now();
+    final age = now.difference(s.elements.epoch.toUtc());
+    final next = fix.isIss ? _satTracker.nextPass(s.norad) : null;
+    final lines = [
+      'Catalog number: ${s.norad}',
+      'Seen from your area: ${fix.azimuth.round()}° around, '
+          '${fix.elevation.round()}° up, ${fix.rangeKm.round()} km away',
+      fix.sunlit
+          ? 'In sunlight: visible if your sky is dark.'
+          : 'In Earth\'s shadow: not visible now.',
+      'Orbit data ${age.inHours < 48 ? '${age.inHours} hours' : '${age.inDays} days'} old',
+      if (next != null)
+        'Next pass above 10°: highest at '
+            '${next.toUtc().toIso8601String().substring(11, 16)} UTC '
+            '${next.toUtc().toIso8601String().substring(0, 10)}',
+    ];
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(fix.isIss ? 'International Space Station' : s.name),
+        content: SingleChildScrollView(
+          child: Text(
+            '${lines.join('\n')}\n\nPosition from the SGP4 orbit model, '
+            'good to a fraction of a degree for fresh orbit data.'
+            '\n\n$satelliteAttribution',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _constellationDetails(SkyConstellation constellation) {
@@ -773,13 +1132,14 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
         title: const Text('About this map'),
         content: SingleChildScrollView(
           child: Text(
-            'Drawn from calculation, offline. It uses no camera and no network.\n\n'
+            '${_networkUse()}\n\n'
             '$contents Positions are approximate and geometric: atmospheric '
             'refraction is not included, so objects near the horizon look a '
             'little higher in the real sky.\n\n'
             'Compass error of several degrees is normal on a phone. "Align on a '
             'star" corrects it.\n\n'
-            'Your location is rounded to about 11 km and never leaves this phone.',
+            'Your location is rounded to about 11 km'
+            '${_showAircraft ? '.' : ' and never leaves this phone.'}',
           ),
         ),
         actions: [
@@ -840,6 +1200,53 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
     return near.take(4).toList();
   }
 
+  /// What the About dialog says about the network: nothing used unless a
+  /// live layer is on, and then exactly what each one sends.
+  String _networkUse() {
+    if (!_showAircraft && !_showSatellites) {
+      return 'Drawn from calculation, offline. It uses no camera and no '
+          'network. Live aircraft and satellites are off.';
+    }
+    return [
+      'Drawn from calculation. It uses no camera. These layers use the '
+          'network:',
+      if (_showAircraft) '$aircraftPrivacyNotice\n\n$aircraftAttribution',
+      if (_showSatellites) '$satellitePrivacyNotice\n\n$satelliteAttribution',
+    ].join('\n\n');
+  }
+
+  String get _satelliteStatus {
+    final problem = _satTracker.problem == SatelliteProblem.unavailable
+        ? 'orbit download failed, will retry later. '
+        : '';
+    final catalog = _satTracker.catalog;
+    if (catalog == null) {
+      return 'Satellites (CelesTrak): '
+          '${problem.isEmpty ? 'loading…' : problem.trim()}';
+    }
+    if (_cell == null) return 'Satellites: waiting for a location.';
+    final sunlit = _satellites.where((s) => s.sunlit).length;
+    return 'Satellites (CelesTrak): $problem${_satellites.length} above the '
+        'horizon, $sunlit in sunlight.';
+  }
+
+  String get _aircraftStatus {
+    if (_cell == null) return 'Aircraft: waiting for a location.';
+    final problem = switch (_tracker.problem) {
+      AircraftProblem.limited =>
+        'adsb.lol\'s daily limit for this network is used up; try later.',
+      AircraftProblem.unavailable => 'aircraft feed unavailable, retrying.',
+      null => null,
+    };
+    final count = _aircraft.length;
+    final what = _tracker.snapshot == null
+        ? 'loading…'
+        : _tracker.outOfDate
+        ? 'data out of date.'
+        : '$count above the horizon.';
+    return 'Aircraft (adsb.lol, ODbL): ${problem ?? what}';
+  }
+
   String? get _locationMessage {
     if (_cell != null) return null;
     if (_locating) return 'Finding your rough location…';
@@ -881,6 +1288,20 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
             onPressed: _toggleConstellations,
           ),
           IconButton(
+            tooltip: _showAircraft ? 'Hide aircraft' : 'Show live aircraft',
+            isSelected: _showAircraft,
+            icon: const Icon(Icons.airplanemode_off),
+            selectedIcon: const Icon(Icons.airplanemode_active),
+            onPressed: _toggleAircraft,
+          ),
+          IconButton(
+            tooltip: _showSatellites ? 'Hide satellites' : 'Show satellites',
+            isSelected: _showSatellites,
+            icon: const Icon(Icons.satellite_alt_outlined),
+            selectedIcon: const Icon(Icons.satellite_alt),
+            onPressed: _toggleSatellites,
+          ),
+          IconButton(
             tooltip: 'Location and compass',
             icon: const Icon(Icons.tune),
             onPressed: _settings,
@@ -913,6 +1334,8 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
                       stars: _stars,
                       frame: _frame,
                       constellations: _showConstellations,
+                      aircraft: _aircraft,
+                      satellites: _satellites,
                     ),
                   ),
                 ),
@@ -1043,6 +1466,14 @@ class _SkyViewScreenState extends ConsumerState<SkyViewScreen>
                 style: dim,
               ),
             ],
+            if (_showAircraft) Text(_aircraftStatus, style: dim),
+            if (_showAircraft && _cell != null && !_tracker.usesPrecise)
+              Text(
+                aircraftApproximateNote,
+                key: const ValueKey('sky-aircraft-approximate'),
+                style: dim,
+              ),
+            if (_showSatellites) Text(_satelliteStatus, style: dim),
             if (near.isNotEmpty)
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,

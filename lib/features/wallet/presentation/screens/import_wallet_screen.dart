@@ -256,7 +256,10 @@ class _ImportWalletScreenState extends ConsumerState<ImportWalletScreen> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _valueController,
-                maxLines: _importType == _ImportType.mnemonic ? 3 : 1,
+                minLines: _importType == _ImportType.mnemonic ? 3 : 1,
+                maxLines: _importType == _ImportType.mnemonic ? 8 : 1,
+                autocorrect: false,
+                enableSuggestions: false,
                 obscureText: _importType == _ImportType.privateKey,
                 enabled: !awaitingVerification,
                 decoration: InputDecoration(
@@ -264,7 +267,7 @@ class _ImportWalletScreenState extends ConsumerState<ImportWalletScreen> {
                       ? 'Recovery Phrase'
                       : 'Private Key',
                   hintText: _importType == _ImportType.mnemonic
-                      ? 'word1 word2 ... word12'
+                      ? 'Your 12 or 24 words, in order'
                       : '0x... or raw key',
                 ),
                 validator: (value) {
@@ -275,9 +278,13 @@ class _ImportWalletScreenState extends ConsumerState<ImportWalletScreen> {
                         : 'Private key required';
                   }
 
-                  if (_importType == _ImportType.mnemonic &&
-                      input.split(RegExp(r'\s+')).length < 12) {
-                    return 'Expected 12-word phrase';
+                  if (_importType == _ImportType.mnemonic) {
+                    final count = input.split(RegExp(r'\s+')).length;
+                    // BIP-39 also allows 15, 18 and 21 words.
+                    if (!const {12, 15, 18, 21, 24}.contains(count)) {
+                      return 'A recovery phrase has 12 or 24 words. '
+                          'You entered $count.';
+                    }
                   }
                   return null;
                 },
@@ -323,6 +330,8 @@ class _ImportWalletScreenState extends ConsumerState<ImportWalletScreen> {
                             padding: const EdgeInsets.only(bottom: 12),
                             child: TextField(
                               controller: _verificationControllers[index],
+                              autocorrect: false,
+                              enableSuggestions: false,
                               decoration: InputDecoration(
                                 labelText: 'Word #${index + 1}',
                               ),

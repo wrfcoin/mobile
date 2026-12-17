@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/auth/auth_handoff.dart';
 import '../../../core/errors/failures.dart';
 import '../../../core/feature_flags/feature_flags.dart';
+import '../../../core/network/app_network.dart';
 import '../../../core/widgets/app_snackbars.dart';
 import '../../../services/crypto/collect_key_store.dart';
 import '../../../services/crypto/key_manager.dart';
@@ -90,10 +91,17 @@ Future<void> confirmEmergencyWipe(BuildContext context, WidgetRef ref) async {
   }
 
   try {
-    final cleared = await ref
-        .read(sharedPreferencesProvider)
-        .remove(StationRegistrationService.registeredStationKey);
-    if (!cleared) throw StateError('Registration cleanup failed');
+    final prefs = ref.read(sharedPreferencesProvider);
+    // Both networks' registration markers: the wallet is the same on each.
+    final cleared = await prefs.remove(
+      StationRegistrationService.registeredStationKey,
+    );
+    final clearedMainnet = await prefs.remove(
+      AppNetwork.mainnetKey(StationRegistrationService.registeredStationKey),
+    );
+    if (!cleared || !clearedMainnet) {
+      throw StateError('Registration cleanup failed');
+    }
     // Keep the address/metadata until key deletion succeeds: a failed
     // key wipe must not leave a private key without its wallet address.
     await ref.read(keyManagerProvider).deleteAll();

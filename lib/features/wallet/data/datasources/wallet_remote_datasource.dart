@@ -2,11 +2,15 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_constants.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../collector/data/models/station_owner_models.dart'
     show addressRawHex;
 import '../../../../services/api/api_client.dart';
+import '../../../../services/crypto/pq_hybrid.dart';
 import '../../../../services/crypto/signed_transfer.dart';
 import '../../../../services/crypto/wallet_setup_service.dart';
+import '../../domain/pq_upgrade_notice.dart';
+import '../models/tagged_key_status.dart';
 import '../models/transfer_fee.dart';
 import '../models/transaction_model.dart';
 import '../models/transaction_page.dart';
@@ -19,6 +23,15 @@ final walletRemoteDataSourceProvider = Provider<WalletRemoteDataSource>((ref) {
 final RegExp _launchAddress = RegExp(r'^0x[0-9a-f]{40}$');
 
 class WalletRemoteDataSource {
+  // A client belongs to the network it was constructed for. Reject a stale
+  // client instead of signing for one network and relaying to another.
+  void _requireActiveDomain() {
+    if (networkProfileProblem(AppNetwork.active) != null ||
+        _signingDomain != TransferSigningDomain.configured) {
+      throw StateError('Network changed. Reopen the wallet and try again.');
+    }
+  }
+
   /// Reward records read per request: the most the public edge and the node
   /// allow.
   static const creditPageSize = 100;
@@ -27,10 +40,10 @@ class WalletRemoteDataSource {
   final TransferSigningDomain _signingDomain;
   final WalletSetupService _walletSetup = WalletSetupService();
 
-  WalletRemoteDataSource(
-    this._dio, {
-    this._signingDomain = TransferSigningDomain.configured,
-  });
+  /// [signingDomain] defaults to the active network's (read when this data
+  /// source is built; a network switch restarts the app).
+  WalletRemoteDataSource(this._dio, {TransferSigningDomain? signingDomain})
+    : _signingDomain = signingDomain ?? TransferSigningDomain.configured;
 
   /// Balance and total earned from the public read
   /// `GET /public/balance/0x<40 hex>` (backend#30, #34).
@@ -245,6 +258,139 @@ class WalletRemoteDataSource {
       nonce: nonce,
     );
     await onBeforeSubmit?.call(nonce);
+    final response = await _dio.post(
+      ApiConstants.walletSend,
+      data: body,
+      options: Options(extra: {'noRetry': true, 'noAuthRetry': true}),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// Reads an account's post-quantum hybrid key status from
+  /// `GET /api/wallet/:address/tagged-key` (`core4` `pq_hybrid_sig_v1`, Stage 2D).
+  Future<TaggedKeyStatus> getTaggedKeyStatus(String address) async {
+    final canonical = address.trim().toLowerCase();
+    if (!_launchAddress.hasMatch(canonical)) {
+      throw ArgumentError('address must be a 0x-prefixed chain address');
+    }
+    final response = await _dio.get(
+      ApiConstants.walletTaggedKeyStatus(canonical),
+    );
+    final status = TaggedKeyStatus.fromJson(_unwrapMap(response.data));
+    if (status.address.toLowerCase() != canonical) {
+      throw const FormatException('Signing status belongs to another wallet');
+    }
+    return status;
+  }
+
+  /// Submits a dual-authorized `TransactionType::TaggedKeyUpgrade` payload
+  /// upgrading a classical Ed25519 account to [account]'s hybrid PQ key.
+  ///
+  /// [stationOwnerAcknowledged] must be true: the calling screen checked that
+  /// the account owns no station and showed [pqUpgradeStationNotice]. Managing
+  /// stations with an upgraded account is coming in a later release.
+  ///
+  /// [allowlistAcknowledged] and [nodeBondAcknowledged] must be true: the
+  /// calling screen showed [pqUpgradeAllowlistNotice] and
+  /// [pqUpgradeNodeBondNotice] and the person ticked
+  /// [pqUpgradeAllowlistConfirmLabel] and [pqUpgradeNodeBondConfirmLabel]. An
+  /// upgraded account cannot change its existing send allowlist yet, and the
+  /// upgrade is refused while the account owns a node bond.
+  ///
+  /// Any acknowledgement that is false refuses before any request.
+  Future<Map<String, dynamic>> submitTaggedKeyUpgrade({
+    required String address,
+    required HybridPqAccount account,
+    required bool stationOwnerAcknowledged,
+    required bool allowlistAcknowledged,
+    required bool nodeBondAcknowledged,
+  }) async {
+    if (!stationOwnerAcknowledged) {
+      throw StateError(
+        'Show the station-owner notice and get confirmation before upgrading',
+      );
+    }
+    if (!allowlistAcknowledged) {
+      throw StateError(
+        'Show the send-allowlist notice and get confirmation before upgrading',
+      );
+    }
+    if (!nodeBondAcknowledged) {
+      throw StateError(
+        'Show the node-bond notice and get confirmation before upgrading',
+      );
+    }
+    final canonical = address.trim().toLowerCase();
+    if (!_launchAddress.hasMatch(canonical)) {
+      throw ArgumentError('address must be a 0x-prefixed chain address');
+    }
+    if (account.classicalAddress != canonical) {
+      throw StateError(
+        'Hybrid PQ account does not match the upgrading address',
+      );
+    }
+    _requireActiveDomain();
+    final status = await getTaggedKeyStatus(canonical);
+    _requireActiveDomain();
+    if (!status.featureActiveAtNextHeight) {
+      throw StateError(
+        'Post-quantum account upgrades are not active on this network yet',
+      );
+    }
+    if (status.upgraded || status.classicalDisabled) {
+      throw StateError('Account is already upgraded to post-quantum signing');
+    }
+    final payload = await buildClassicalToHybridUpgradePayload(
+      chainId: _signingDomain.chainId,
+      networkId: _signingDomain.networkId,
+      accountAddress: canonical,
+      nonce: BigInt.from(status.nextNonce),
+      account: account,
+    );
+    _requireActiveDomain();
+    final response = await _dio.post(
+      ApiConstants.walletTaggedKeyUpgrade,
+      data: payload,
+      options: Options(extra: {'noRetry': true, 'noAuthRetry': true}),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// Submits a hybrid PQ (`tagged_key_auth`) transparent transfer for an
+  /// upgraded or native `addr_v2` post-quantum wallet (Stage 2D).
+  Future<Map<String, dynamic>> sendHybridPqTransaction({
+    required String from,
+    required String to,
+    required String amountBaseUnits,
+    required HybridPqAccount account,
+    Future<void> Function(String nonce)? onBeforeSubmit,
+  }) async {
+    final sender = from.trim().toLowerCase();
+    final recipient = to.trim().toLowerCase();
+    if (!_launchAddress.hasMatch(sender) ||
+        !_launchAddress.hasMatch(recipient)) {
+      throw ArgumentError('from and to must be 0x-prefixed chain addresses');
+    }
+    if (account.classicalAddress != sender && account.addrV2 != sender) {
+      throw StateError(
+        'Hybrid PQ account does not control the sending address',
+      );
+    }
+    _requireActiveDomain();
+    final nonce = await getAccountNonce(sender);
+    _requireActiveDomain();
+    final body = await buildHybridSignedTransfer(
+      chainId: _signingDomain.chainId,
+      networkId: _signingDomain.networkId,
+      from: sender,
+      to: recipient,
+      amountBaseUnits: int.parse(amountBaseUnits),
+      nonce: int.parse(nonce),
+      account: account,
+    );
+    _requireActiveDomain();
+    await onBeforeSubmit?.call(nonce);
+    _requireActiveDomain();
     final response = await _dio.post(
       ApiConstants.walletSend,
       data: body,

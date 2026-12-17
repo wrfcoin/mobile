@@ -3,7 +3,10 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/social/proof_card_link.dart';
+
+import '../../test_helpers/signing_networks.dart';
 
 const _commit =
     'c0ffee000000000000000000000000000000000000000000000000004d2a91e7';
@@ -55,23 +58,34 @@ ProofCardLinkService _service(_Adapter adapter, List<String> shared) {
 }
 
 void main() {
+  tearDown(AppNetwork.debugReset);
+  for (final network in ['mainnet', 'testnet']) {
+    test('shares the reading on $network only', () async {
+      AppNetwork.debugOverride(signingNetworks, saved: network);
+      final shared = <String>[];
+      final url = await _service(_Adapter(200, _card()), shared).share(_commit);
+      expect(url?.host, '$network.wrfcoin.com');
+      expect(shared.single.toLowerCase(), contains('wrfcoin $network:'));
+    });
+  }
+
   group('proofCardPageUri', () {
     test('builds the public page link, with the height only when real', () {
       expect(
         proofCardPageUri(_commit).toString(),
-        'https://wrfcoin.com/proof/$_commit',
+        'https://testnet.wrfcoin.com/proof/$_commit',
       );
       expect(
         proofCardPageUri(_commit, height: 44809).toString(),
-        'https://wrfcoin.com/proof/$_commit?h=44809',
+        'https://testnet.wrfcoin.com/proof/$_commit?h=44809',
       );
       expect(
         proofCardPageUri(_commit, height: 0).toString(),
-        'https://wrfcoin.com/proof/$_commit',
+        'https://testnet.wrfcoin.com/proof/$_commit',
       );
       expect(
         proofCardPageUri(_commit, height: 1000000000000).toString(),
-        'https://wrfcoin.com/proof/$_commit',
+        'https://testnet.wrfcoin.com/proof/$_commit',
       );
     });
 
@@ -89,11 +103,14 @@ void main() {
       final adapter = _Adapter(200, _card());
       final shared = <String>[];
       final uri = await _service(adapter, shared).share(_commit);
-      expect(uri.toString(), 'https://wrfcoin.com/proof/$_commit?h=44809');
+      expect(
+        uri.toString(),
+        'https://testnet.wrfcoin.com/proof/$_commit?h=44809',
+      );
       expect(adapter.paths.single, '/proofs/$_commit');
       expect(
         shared.single,
-        contains('https://wrfcoin.com/proof/$_commit?h=44809'),
+        contains('https://testnet.wrfcoin.com/proof/$_commit?h=44809'),
       );
     });
 
@@ -105,7 +122,7 @@ void main() {
           _Adapter(200, _card(status: 'not_located')),
           shared,
         ).share(_commit);
-        expect(uri.toString(), 'https://wrfcoin.com/proof/$_commit');
+        expect(uri.toString(), 'https://testnet.wrfcoin.com/proof/$_commit');
       },
     );
 
@@ -116,7 +133,7 @@ void main() {
           _Adapter(status, {'error': 'x'}),
           shared,
         ).share(_commit);
-        expect(uri.toString(), 'https://wrfcoin.com/proof/$_commit');
+        expect(uri.toString(), 'https://testnet.wrfcoin.com/proof/$_commit');
         expect(shared, hasLength(1));
       }
     });
@@ -129,7 +146,7 @@ void main() {
         expect(
           (await _service(_Adapter(200, other), []).resolve(_commit))
               .toString(),
-          'https://wrfcoin.com/proof/$_commit',
+          'https://testnet.wrfcoin.com/proof/$_commit',
         );
         final badHeight = _card()
           ..['inclusion'] = {
@@ -139,7 +156,7 @@ void main() {
         expect(
           (await _service(_Adapter(200, badHeight), []).resolve(_commit))
               .toString(),
-          'https://wrfcoin.com/proof/$_commit',
+          'https://testnet.wrfcoin.com/proof/$_commit',
         );
       },
     );

@@ -3,6 +3,8 @@ import 'package:dio/dio.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:wrfcoin_mobile/core/errors/failures.dart';
+import 'package:wrfcoin_mobile/features/wallet/data/models/tagged_key_status.dart';
+import 'package:wrfcoin_mobile/services/crypto/pq_hybrid.dart';
 import 'package:wrfcoin_mobile/services/crypto/signed_transfer.dart';
 import 'package:wrfcoin_mobile/features/gamification/data/models/weather_nft_model.dart';
 import 'package:wrfcoin_mobile/features/gamification/data/repositories/nft_repository.dart';
@@ -152,6 +154,9 @@ class FakeWalletRepository implements WalletRepository {
     this.wallet,
     this.transactions = const <TransactionModel>[],
     this.sendTransactionResult,
+    this.taggedKeyStatusResult,
+    this.submitTaggedKeyUpgradeResult,
+    this.sendHybridPqResult,
     this.transferFeeResult,
     this.sponsorGasResult,
     this.submitUserOpResult,
@@ -160,10 +165,21 @@ class FakeWalletRepository implements WalletRepository {
   final WalletModel? wallet;
   final List<TransactionModel> transactions;
   Either<Failure, Map<String, dynamic>>? sendTransactionResult;
+  Either<Failure, TaggedKeyStatus>? taggedKeyStatusResult;
+  Either<Failure, Map<String, dynamic>>? submitTaggedKeyUpgradeResult;
+  Either<Failure, Map<String, dynamic>>? sendHybridPqResult;
   final Either<Failure, TransferFeeQuote>? transferFeeResult;
   final Either<Failure, Map<String, dynamic>>? sponsorGasResult;
   final Either<Failure, Map<String, dynamic>>? submitUserOpResult;
   int sendCalls = 0;
+  int hybridSendCalls = 0;
+  int taggedKeyStatusReads = 0;
+  int taggedKeyUpgradeCalls = 0;
+  HybridPqSuite? lastHybridSendSuite;
+  HybridPqAccount? lastHybridAccount;
+  bool? lastUpgradeStationAck;
+  bool? lastUpgradeAllowlistAck;
+  bool? lastUpgradeNodeBondAck;
   final List<String> sentAmountBaseUnits = <String>[];
   final List<String> sentTo = <String>[];
   int transferFeeReads = 0;
@@ -223,6 +239,66 @@ class FakeWalletRepository implements WalletRepository {
     await onBeforeSubmit?.call(signedNonce);
     return sendTransactionResult ??
         const Right(<String, dynamic>{'hash': '0xabc'});
+  }
+
+  @override
+  Future<Either<Failure, TaggedKeyStatus>> getTaggedKeyStatus(
+    String address,
+  ) async {
+    taggedKeyStatusReads++;
+    return taggedKeyStatusResult ??
+        Right(
+          TaggedKeyStatus(
+            address: address.trim().toLowerCase(),
+            nextHeight: 100,
+            featureActiveAtNextHeight: false,
+            nextNonce: 0,
+            generation: 0,
+            upgraded: false,
+            classicalDisabled: false,
+          ),
+        );
+  }
+
+  @override
+  Future<Either<Failure, Map<String, dynamic>>> submitTaggedKeyUpgrade({
+    required String address,
+    required HybridPqAccount account,
+    required bool stationOwnerAcknowledged,
+    required bool allowlistAcknowledged,
+    required bool nodeBondAcknowledged,
+  }) async {
+    taggedKeyUpgradeCalls++;
+    lastHybridAccount = account;
+    lastUpgradeStationAck = stationOwnerAcknowledged;
+    lastUpgradeAllowlistAck = allowlistAcknowledged;
+    lastUpgradeNodeBondAck = nodeBondAcknowledged;
+    return submitTaggedKeyUpgradeResult ??
+        Right(<String, dynamic>{
+          'hash': List.filled(64, 'b').join(),
+          'suite_tag': account.suite.tag,
+          'status': 'submitted',
+          'settled': false,
+        });
+  }
+
+  @override
+  Future<Either<Failure, Map<String, dynamic>>> sendHybridPqTransaction({
+    required String from,
+    required String to,
+    required String amountBaseUnits,
+    required HybridPqAccount account,
+    Future<void> Function(String nonce)? onBeforeSubmit,
+  }) async {
+    hybridSendCalls++;
+    lastHybridSendSuite = account.suite;
+    lastHybridAccount = account;
+    sentAmountBaseUnits.add(amountBaseUnits);
+    sentTo.add(to);
+    await onBeforeSubmit?.call(signedNonce);
+    return sendHybridPqResult ??
+        sendTransactionResult ??
+        Right(<String, dynamic>{'hash': List.filled(64, 'c').join()});
   }
 
   /// The nonce [sendTransaction] says it signed.

@@ -8,8 +8,10 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/wrf_units.dart';
 import '../../../../core/widgets/app_snackbars.dart';
 import '../../../../services/crypto/key_manager.dart';
+import '../../../../services/crypto/pq_hybrid.dart';
 import '../../../../services/crypto/signed_transfer.dart';
 import '../../data/models/address_book_entry.dart';
+import '../../data/models/tagged_key_status.dart';
 import '../../data/models/transfer_fee.dart';
 import '../../data/models/wallet_model.dart';
 import '../../domain/recipient_safety.dart';
@@ -17,6 +19,7 @@ import '../../domain/send_allowlist.dart';
 import '../../../../services/crypto/wallet_secure_storage.dart';
 import '../../data/repositories/wallet_repository_impl.dart';
 import '../providers/pending_send_provider.dart';
+import '../providers/pq_signing_provider.dart';
 import '../providers/transactions_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../providers/wallet_security_provider.dart';
@@ -121,6 +124,7 @@ class SendConfirmationDialog extends ConsumerWidget {
     this.fee = TransferFeeQuote.unknown,
     this.sponsored = false,
     this.contact,
+    this.signingModeLabel,
   });
 
   final String to;
@@ -128,6 +132,7 @@ class SendConfirmationDialog extends ConsumerWidget {
   final String amountBaseUnits;
   final TransferFeeQuote fee;
   final bool sponsored;
+  final String? signingModeLabel;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -154,6 +159,7 @@ class SendConfirmationDialog extends ConsumerWidget {
       contactLine,
       'Amount: ${wrfBaseUnitsToDisplay(amountBaseUnits)} WRF',
       feeText,
+      if (signingModeLabel != null) 'Signing: $signingModeLabel',
       balance == null
           ? 'Current balance: unavailable'
           : 'Current balance: ${wrfBaseUnitsToDisplay(balance.toString())} WRF',
@@ -459,197 +465,336 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     // Re-check after the asynchronous signing-capability read, before PIN.
     if (!_formKey.currentState!.validate()) return;
 
-    // Biometric-gated read of the ed25519 seed that signs the transfer.
-    final privateKey = await keyManager.getPrivateKey();
-    if (privateKey == null || privateKey.isEmpty) {
-      if (mounted) {
-        AppSnackbars.error(
-          context,
-          const AuthFailure('Authentication required to send'),
-        );
-      }
-      return;
-    }
-    final Ed25519TransferSigner signer;
-    try {
-      signer = await Ed25519TransferSigner.fromSeedHex(privateKey);
-    } on ArgumentError {
-      if (mounted) {
-        AppSnackbars.error(
-          context,
-          const ValidationFailure('This wallet key cannot sign transfers.'),
-        );
-      }
-      return;
-    }
-
     final from = await keyManager.getAddress();
-    if (from == null) return;
+    if (!mounted || from == null) return;
 
-    final isSocial = await sponsoredSendEnabled(
-      () => ref.read(socialWalletProvider.future),
-    );
-    // Finish a fresh fee read after PIN; confirmation uses this final figure.
-    if (!isSocial) await _readFee();
+    // Check whether this account is upgraded to hybrid PQ signing before
+    // prompting biometrics, so upgraded wallets unlock the recovery phrase
+    // once and non-upgraded wallets stay on the exact Ed25519 path.
+    final statusResult = await ref
+        .read(walletRepositoryProvider)
+        .getTaggedKeyStatus(from);
     if (!mounted) return;
-
-    // Fresh knowledge about the captured destination, right before confirming.
-    if (await _blocked(keyManager, to)) return;
+    final status = statusResult.fold<TaggedKeyStatus?>((_) => null, (s) => s);
+    final failure = statusResult.fold<Failure?>((f) => f, (_) => null);
+    final code = failure?.statusCode;
+    final legacyEndpoint = code == 404 || code == 501;
+    final transient =
+        // A missing Reader suppresses PQ status retries, but the same 503
+        // still permits the locally confirmed classical send path.
+        (failure is NotAvailableFailure && code == 503) ||
+        failure is NetworkFailure ||
+        (failure is ServerFailure && code != null && code >= 500 && code < 600);
+    final fallback =
+        !legacyEndpoint &&
+        transient &&
+        await keyManager.permitsClassicalFallback(from);
     if (!mounted) return;
-    final amount = wrfBaseUnitsToDisplay(amountBaseUnits)!;
-    final memo = _memoController.text.trim().isEmpty
-        ? null
-        : _memoController.text.trim();
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => SendConfirmationDialog(
-        to: to,
-        amountBaseUnits: amountBaseUnits,
-        fee: _fee,
-        sponsored: isSocial,
-        contact: _contactFor(to),
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    // Knowledge may have changed while the user reviewed the dialog; recheck
-    // the exact confirmed destination before anything is submitted.
-    if (await _blocked(keyManager, to)) return;
-    if (!mounted) return;
-    // Wallet or fee may have changed while the user reviewed the dialog.
-    final balanceProblem = _balanceProblem(
-      amountBaseUnits,
-      sponsored: isSocial,
-    );
-    if (balanceProblem != null) {
-      AppSnackbars.error(context, ValidationFailure(balanceProblem));
+    if (status != null &&
+        status.address.toLowerCase() == from.trim().toLowerCase()) {
+      await keyManager.recordSigningMode(
+        from,
+        classical: status.isPristineClassical,
+      );
+      if (!mounted) return;
+    } else if (!legacyEndpoint && !fallback) {
+      AppSnackbars.error(
+        context,
+        const ValidationFailure(
+          'Could not confirm the signing mode. Please try again.',
+        ),
+      );
       return;
     }
 
-    if (ref.read(pendingSendProvider).blocksSend) return;
-
-    setState(() {
-      _sending = true;
-      _previousTransferPending = false;
-    });
-
-    // Defensive: even if a non-standard tier were somehow selected, never route
-    // through the private-send path while the tiers are gated off for launch
-    // (backend /send-private returns 501 until core4#2080 revives the pool).
-    final usePrivacy =
-        kEnhancedPrivacyTiersEnabled && _privacyLevel != 'standard';
-
-    Map<String, dynamic>? submissionResponse;
+    Ed25519TransferSigner? signer;
+    HybridPqAccount? hybridAccount;
+    String? signingModeLabel;
     try {
-      if (usePrivacy) {
-        await ref
-            .read(walletProvider.notifier)
-            .sendPrivateTransaction(
-              from: from,
-              recipientAddress: to,
-              amount: amount,
-              privacyLevel: _privacyLevel,
-              memo: memo,
+      if (status != null && (status.upgraded || status.classicalDisabled)) {
+        final suite = status.activeSuite;
+        if (suite == null) {
+          AppSnackbars.error(
+            context,
+            const ValidationFailure(
+              'Unsupported signing mode. Update the app before sending.',
+            ),
+          );
+          return;
+        }
+        final mnemonic = await keyManager.getMnemonic();
+        if (mnemonic == null || mnemonic.trim().isEmpty) {
+          if (mounted) {
+            AppSnackbars.error(
+              context,
+              const ValidationFailure(
+                'Recovery phrase required for post-quantum signing.',
+              ),
             );
-      } else if (isSocial) {
-        final userOpSubmitted = await _trySocialSubmission(
-          from: from,
-          to: to,
-          amount: amount,
-          memo: memo,
-        );
+          }
+          return;
+        }
+        try {
+          hybridAccount = await HybridPqAccount.deriveFromMnemonic(
+            mnemonic,
+            suite: suite,
+          );
+        } catch (_) {
+          if (mounted) {
+            AppSnackbars.error(
+              context,
+              const ValidationFailure(
+                'This wallet key cannot sign post-quantum transfers.',
+              ),
+            );
+          }
+          return;
+        }
+        final canonicalFrom = from.trim().toLowerCase();
+        if (hybridAccount.classicalAddress != canonicalFrom &&
+            hybridAccount.addrV2 != canonicalFrom) {
+          if (mounted) {
+            AppSnackbars.error(
+              context,
+              const ValidationFailure('This wallet key cannot sign transfers.'),
+            );
+          }
+          return;
+        }
+        if (pqBytesToHex(hybridAccount.keyId) != status.keyId?.toLowerCase()) {
+          if (mounted) {
+            AppSnackbars.error(
+              context,
+              const ValidationFailure(
+                'The recovered signing key does not match the registered key.',
+              ),
+            );
+          }
+          return;
+        }
+        signingModeLabel =
+            'Post-quantum hybrid (${hybridSuiteDisplayName(suite)})';
+      } else {
+        // Biometric-gated read of the ed25519 seed that signs the transfer.
+        final privateKey = await keyManager.getPrivateKey();
+        if (privateKey == null || privateKey.isEmpty) {
+          if (mounted) {
+            AppSnackbars.error(
+              context,
+              const AuthFailure('Authentication required to send'),
+            );
+          }
+          return;
+        }
+        try {
+          signer = await Ed25519TransferSigner.fromSeedHex(privateKey);
+        } on ArgumentError {
+          if (mounted) {
+            AppSnackbars.error(
+              context,
+              const ValidationFailure('This wallet key cannot sign transfers.'),
+            );
+          }
+          return;
+        }
+      }
 
-        if (!userOpSubmitted) {
+      if (!mounted) return;
+      final isSocial = await sponsoredSendEnabled(
+        () => ref.read(socialWalletProvider.future),
+      );
+      // Finish a fresh fee read after PIN; confirmation uses this final figure.
+      if (!isSocial) await _readFee();
+      if (!mounted) return;
+
+      // Fresh knowledge about the captured destination, right before confirming.
+      if (await _blocked(keyManager, to)) return;
+      if (!mounted) return;
+      final amount = wrfBaseUnitsToDisplay(amountBaseUnits)!;
+      final memo = _memoController.text.trim().isEmpty
+          ? null
+          : _memoController.text.trim();
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => SendConfirmationDialog(
+          to: to,
+          amountBaseUnits: amountBaseUnits,
+          fee: _fee,
+          sponsored: isSocial,
+          contact: _contactFor(to),
+          signingModeLabel: signingModeLabel,
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      // Knowledge may have changed while the user reviewed the dialog; recheck
+      // the exact confirmed destination before anything is submitted.
+      if (await _blocked(keyManager, to)) return;
+      if (!mounted) return;
+      // Wallet or fee may have changed while the user reviewed the dialog.
+      final balanceProblem = _balanceProblem(
+        amountBaseUnits,
+        sponsored: isSocial,
+      );
+      if (balanceProblem != null) {
+        AppSnackbars.error(context, ValidationFailure(balanceProblem));
+        return;
+      }
+
+      // An upgrade can start while the confirmation dialog is open.
+      if (fallback && !await keyManager.permitsClassicalFallback(from)) {
+        if (mounted) {
+          AppSnackbars.error(
+            context,
+            const ValidationFailure(
+              'Could not confirm the signing mode. Please try again.',
+            ),
+          );
+        }
+        return;
+      }
+      if (!mounted || ref.read(pendingSendProvider).blocksSend) return;
+
+      setState(() {
+        _sending = true;
+        _previousTransferPending = false;
+      });
+
+      // Defensive: even if a non-standard tier were somehow selected, never route
+      // through the private-send path while the tiers are gated off for launch
+      // (backend /send-private returns 501 until core4#2080 revives the pool).
+      final usePrivacy =
+          kEnhancedPrivacyTiersEnabled && _privacyLevel != 'standard';
+
+      Map<String, dynamic>? submissionResponse;
+      try {
+        if (usePrivacy) {
+          await ref
+              .read(walletProvider.notifier)
+              .sendPrivateTransaction(
+                from: from,
+                recipientAddress: to,
+                amount: amount,
+                privacyLevel: _privacyLevel,
+                memo: memo,
+              );
+        } else if (hybridAccount != null) {
+          try {
+            submissionResponse = await _submitTrackedHybrid(
+              from: from,
+              to: to,
+              amountBaseUnits: amountBaseUnits,
+              account: hybridAccount,
+            );
+          } finally {
+            // Zeroize secret ML-DSA + Ed25519 key material immediately after
+            // signing/submission rather than holding it while the receipt
+            // dialog remains open.
+            hybridAccount.destroy();
+            hybridAccount = null;
+          }
+        } else if (isSocial) {
+          final userOpSubmitted = await _trySocialSubmission(
+            from: from,
+            to: to,
+            amount: amount,
+            memo: memo,
+          );
+
+          if (!userOpSubmitted) {
+            submissionResponse = await _submitTracked(
+              from: from,
+              to: to,
+              amountBaseUnits: amountBaseUnits,
+              signer: signer!,
+            );
+          }
+        } else {
           submissionResponse = await _submitTracked(
             from: from,
             to: to,
             amountBaseUnits: amountBaseUnits,
-            signer: signer,
+            signer: signer!,
           );
         }
-      } else {
-        submissionResponse = await _submitTracked(
-          from: from,
-          to: to,
-          amountBaseUnits: amountBaseUnits,
-          signer: signer,
-        );
-      }
 
-      if (mounted) {
-        setState(() => _sending = false);
-        // Only the returned identifier is shown. Submission is not settlement,
-        // and neither the receipt nor transfer details go to telemetry.
-        final identifier = _submissionIdentifier(submissionResponse);
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Submission receipt'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Submitted. Settlement has not been verified.'),
-                const SizedBox(height: 12),
-                const Text(
-                  'Your wallet page shows it as pending until the chain answers.',
-                ),
-                const SizedBox(height: 12),
-                if (identifier != null) ...[
-                  const Text('Transaction identifier'),
-                  TxReferenceLink(hash: identifier),
-                ] else
+        if (mounted) {
+          setState(() => _sending = false);
+          // Only the returned identifier is shown. Submission is not settlement,
+          // and neither the receipt nor transfer details go to telemetry.
+          final identifier = _submissionIdentifier(submissionResponse);
+          await showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('Submission receipt'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Submitted. Settlement has not been verified.'),
+                  const SizedBox(height: 12),
                   const Text(
-                    'Transaction identifier unavailable. Check wallet history before sending again.',
+                    'Your wallet page shows it as pending until the chain answers.',
                   ),
+                  const SizedBox(height: 12),
+                  if (identifier != null) ...[
+                    const Text('Transaction identifier'),
+                    TxReferenceLink(hash: identifier),
+                  ] else
+                    const Text(
+                      'Transaction identifier unavailable. Check wallet history before sending again.',
+                    ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Done'),
+                ),
               ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Done'),
-              ),
-            ],
-          ),
-        );
-      }
-
-      // Optional local bookkeeping and read refreshes follow the receipt;
-      // their failures cannot turn submission into an apparent send failure.
-      if (!mounted) return;
-      if (_saveRecipient && _labelController.text.trim().isNotEmpty) {
-        try {
-          await ref
-              .read(addressBookProvider.notifier)
-              .addEntry(
-                AddressBookEntry(
-                  label: _labelController.text.trim(),
-                  address: to,
-                ),
-              );
-        } catch (_) {
-          // A local address-book write says nothing about transaction outcome.
+          );
         }
-      }
 
-      if (!mounted) return;
-      ref.invalidate(walletProvider);
-      ref.invalidate(transactionsProvider);
-      if (mounted && context.canPop()) context.pop();
-    } catch (e) {
-      if (e is Failure && e.statusCode == 409) {
-        if (mounted) setState(() => _previousTransferPending = true);
-        return;
-      }
-      if (mounted) {
-        AppSnackbars.error(
-          context,
-          e is Failure ? e : ServerFailure(e.toString()),
-        );
+        // Optional local bookkeeping and read refreshes follow the receipt;
+        // their failures cannot turn submission into an apparent send failure.
+        if (!mounted) return;
+        if (_saveRecipient && _labelController.text.trim().isNotEmpty) {
+          try {
+            await ref
+                .read(addressBookProvider.notifier)
+                .addEntry(
+                  AddressBookEntry(
+                    label: _labelController.text.trim(),
+                    address: to,
+                  ),
+                );
+          } catch (_) {
+            // A local address-book write says nothing about transaction outcome.
+          }
+        }
+
+        if (!mounted) return;
+        ref.invalidate(walletProvider);
+        ref.invalidate(transactionsProvider);
+        if (mounted && context.canPop()) context.pop();
+      } catch (e) {
+        if (e is Failure && e.statusCode == 409) {
+          if (mounted) setState(() => _previousTransferPending = true);
+          return;
+        }
+        if (mounted) {
+          AppSnackbars.error(
+            context,
+            e is Failure ? e : ServerFailure(e.toString()),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _sending = false);
       }
     } finally {
-      if (mounted) setState(() => _sending = false);
+      hybridAccount?.destroy();
     }
   }
 
@@ -671,6 +816,41 @@ class _SendScreenState extends ConsumerState<SendScreen> {
             to: to,
             amountBaseUnits: amountBaseUnits,
             signer: signer,
+            onBeforeSubmit: (nonce) async {
+              await pending.begin(
+                from: from,
+                to: to,
+                amountBaseUnits: amountBaseUnits,
+                nonce: nonce,
+              );
+              began = true;
+            },
+          );
+      await pending.markSubmitted(_submissionIdentifier(receipt));
+      return receipt;
+    } catch (e) {
+      if (began) await pending.markFailed(e);
+      rethrow;
+    }
+  }
+
+  /// Hybrid PQ equivalent of [_submitTracked] for upgraded wallets.
+  Future<Map<String, dynamic>> _submitTrackedHybrid({
+    required String from,
+    required String to,
+    required String amountBaseUnits,
+    required HybridPqAccount account,
+  }) async {
+    final pending = ref.read(pendingSendProvider.notifier);
+    var began = false;
+    try {
+      final receipt = await ref
+          .read(walletProvider.notifier)
+          .sendHybridPqTransaction(
+            from: from,
+            to: to,
+            amountBaseUnits: amountBaseUnits,
+            account: account,
             onBeforeSubmit: (nonce) async {
               await pending.begin(
                 from: from,

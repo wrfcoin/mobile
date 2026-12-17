@@ -2,12 +2,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/network/web_origin.dart';
 import '../../core/constants/api_constants.dart';
+import '../../core/network/app_network.dart';
 import '../../services/api/api_client.dart';
-
-/// The public web page that shows one station reading and the block it landed
-/// in (frontend `/proof/<commit id>[?h=<height>]`, backend#229).
-const String proofCardWebOrigin = 'https://wrfcoin.com';
 
 final RegExp _commitIdPattern = RegExp(r'^[0-9a-f]{64}$');
 const int _maxHeight = 999999999999; // the edge admits h = 1..12 digits
@@ -17,7 +15,8 @@ const int _maxHeight = 999999999999; // the edge admits h = 1..12 digits
 /// without it the page still opens (the server finds the block itself).
 Uri? proofCardPageUri(String? commitId, {int? height}) {
   if (commitId == null || !_commitIdPattern.hasMatch(commitId)) return null;
-  final base = Uri.parse('$proofCardWebOrigin/proof/$commitId');
+  final base = activeWebOrigin?.resolve('/proof/$commitId');
+  if (base == null) return null;
   if (height == null || height < 1 || height > _maxHeight) return base;
   return base.replace(queryParameters: {'h': '$height'});
 }
@@ -64,9 +63,12 @@ class ProofCardLinkService {
   /// Opens the share sheet with the link. Returns the link that was shared,
   /// or null when [commitId] is not a commit id (nothing is shared).
   Future<Uri?> share(String commitId) async {
+    final origin = activeWebOrigin;
     final uri = await resolve(commitId);
+    if (activeWebOrigin != origin) return null;
     if (uri == null) return null;
-    await _share('My weather station reading on the WRFCoin testnet: $uri');
+    final network = AppNetwork.active.fullNameInText;
+    await _share('My weather station reading on $network: $uri');
     return uri;
   }
 
