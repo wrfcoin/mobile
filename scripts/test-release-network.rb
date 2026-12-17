@@ -16,10 +16,10 @@ def sh(*args)
   $checked << args.last
 end
 
-def flags(default, main, required = nil)
+def flags(default, main, required = nil, test_chain = "888")
   ENV.replace({
     "WRFCOIN_API_BASE_URL" => "https://testnet.example.org/api",
-    "WRFCOIN_CHAIN_ID" => "888", "WRFCOIN_TLS_PIN_SET" => "fixture",
+    "WRFCOIN_CHAIN_ID" => test_chain, "WRFCOIN_TLS_PIN_SET" => "fixture",
     "DEFAULT_NETWORK" => default, "MAINNET_API_BASE_URL" => main,
     "REQUIRE_MAINNET" => required
   }.compact)
@@ -48,5 +48,18 @@ end
     # Expected release refusal.
   end
 end
+# The legacy setting selects Testnet even when Mainnet is the default.
+%w[777 888].each do |id|
+  args = flags("mainnet", url, "true", id)
+  failures << "testnet id changed" unless args.include?("--dart-define=WRFCOIN_CHAIN_ID=#{id}")
+end
+%w[111 0111 0888 999].each do |id|
+  begin
+    flags("mainnet", url, "true", id)
+    failures << "accepted invalid Testnet id #{id}"
+  rescue ArgumentError => e
+    raise unless e.message.include?("WRFCOIN_CHAIN_ID")
+  end
+end
 abort failures.join(", ") unless failures.empty?
-puts "Release networks OK (3 valid configurations and 8 refusals)"
+puts "Release networks OK (5 valid configurations and 12 refusals)"

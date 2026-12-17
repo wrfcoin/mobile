@@ -41,9 +41,6 @@ def release_api_base_url!
   api_base_url
 end
 
-# The backend compares chain IDs as JavaScript numbers (Number.isSafeInteger).
-MAX_SAFE_INTEGER = (2**53) - 1
-
 # One lowercase DNS label: alphanumerics and inner hyphens.
 WALLET_AUTH_HOST_LABEL = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 WALLET_AUTH_ORIGIN_PATTERN = %r{
@@ -88,12 +85,12 @@ def optional_wallet_auth_defines!
 
   chain_id = env_or_nil("WRFCOIN_CHAIN_ID")
   UI.user_error!("WRFCOIN_CHAIN_ID is required for release builds") unless chain_id
-  if chain_id
-    unless chain_id.match?(/\A[1-9]\d*\z/) && chain_id.to_i <= MAX_SAFE_INTEGER
-      UI.user_error!("WRFCOIN_CHAIN_ID must be a positive integer no larger than 2^53-1 (backend Number.isSafeInteger)")
-    end
-    defines["WRFCOIN_CHAIN_ID"] = chain_id
+  # AppNetwork always uses this setting for its Testnet profile.
+  # Mainnet has its own chain id even when chosen by default.
+  unless %w[777 888].include?(chain_id)
+    UI.user_error!("WRFCOIN_CHAIN_ID must be a supported Testnet chain id (777 or 888)")
   end
+  defines["WRFCOIN_CHAIN_ID"] = chain_id
 
   network_id = env_or_nil("WRFCOIN_NETWORK_ID")
   if network_id

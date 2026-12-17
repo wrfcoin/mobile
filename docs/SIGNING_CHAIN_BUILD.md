@@ -3,7 +3,7 @@
 Set `--dart-define=WRFCOIN_CHAIN_ID=<confirmed-chain-id>` on every release or profile
 build, including direct Flutter builds. Unset or empty values fail constant
 evaluation; there is no release or profile fallback. Fastlane requires `WRFCOIN_CHAIN_ID`
-and checks that it is a positive JavaScript-safe integer. The network define
+to be the exact Testnet ID `777` or `888`, even with a Mainnet default. The network define
 still defaults to `testnet`. Confirm both values against the selected deployment.
 Debug builds retain their development default.
 
