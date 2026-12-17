@@ -35,9 +35,11 @@ class PayoutDevice {
     await registerPayoutPollWorker();
   }
 
+  /// Off for the active network. The periodic check stays while the other
+  /// network's alerts are on, or they would not resume after a switch back.
   Future<void> disable() async {
-    await cancelPayoutPollWorker();
     await _store.clear();
+    if (!await _store.anyTopic()) await cancelPayoutPollWorker();
   }
 
   /// Checks now, so a test appears without waiting for the periodic check.
