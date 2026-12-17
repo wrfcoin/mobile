@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wrfcoin_mobile/core/errors/failures.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/models/pending_send.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/models/wallet_model.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/repositories/wallet_repository_impl.dart';
@@ -19,6 +20,7 @@ import 'package:wrfcoin_mobile/services/crypto/wallet_secure_storage.dart';
 import 'package:wrfcoin_mobile/services/crypto/wallet_setup_service.dart';
 
 import '../../../../test_helpers/fakes.dart';
+import '../../../../test_helpers/signing_networks.dart';
 
 const _seedHex =
     '0x73457601ecc77e7b2f815efecba192aa0d1f9add743fdfbb9283cb5da3f20883';
@@ -134,6 +136,8 @@ void main() {
 
       expect(find.text('Transaction pending'), findsOneWidget);
       expect(find.byKey(const Key('pending-send-blocks-send')), findsOneWidget);
+      expect(find.textContaining('until it confirms'), findsNothing);
+      expect(find.textContaining('Submitted'), findsOneWidget);
       expect(find.textContaining('0.5 WRF to 0x222222'), findsOneWidget);
       expect(sendEnabled(tester), isFalse);
       // Top of the form, above the first field.
@@ -163,7 +167,9 @@ void main() {
       expect(repository.sendCalls, 0);
     });
 
-    testWidgets('turns Send back on when the chain confirms', (tester) async {
+    testWidgets('turns Send back on at inclusion without implying finality', (
+      tester,
+    ) async {
       storage.pendingSend = saved();
       await pump(tester, const SendScreen());
       expect(sendEnabled(tester), isFalse);
@@ -176,6 +182,8 @@ void main() {
 
       expect(sendEnabled(tester), isTrue);
       expect(find.byKey(const Key('pending-send-blocks-send')), findsNothing);
+      expect(find.text('Send included'), findsOneWidget);
+      expect(find.textContaining('Finality unverified'), findsOneWidget);
     });
 
     testWidgets('checks as soon as it opens', (tester) async {
@@ -221,8 +229,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(sendEnabled(tester), isTrue);
-      expect(find.text('No confirmation yet'), findsOneWidget);
-      expect(find.textContaining('before sending the same'), findsOneWidget);
+      expect(find.text('Send status unknown'), findsOneWidget);
+      expect(find.textContaining('Do not resend.'), findsOneWidget);
+      expect(find.textContaining('has not included'), findsNothing);
     });
 
     Future<void> send(WidgetTester tester) async {
@@ -294,39 +303,55 @@ void main() {
   group('the row', () {
     Finder confirmed() => find.textContaining('confirmed', findRichText: true);
 
-    testWidgets('only an included send ever says confirmed', (tester) async {
-      for (final phase in [
-        PendingSendPhase.submitted,
-        PendingSendPhase.outcomeUnknown,
-        PendingSendPhase.nonceUsedUnmatched,
-      ]) {
-        storage.pendingSend = saved(phase: phase);
-        repository.accountNonceResult = phase == PendingSendPhase.submitted
-            ? const Right('7')
-            : const Right('8');
-        await pump(tester, const Scaffold(body: PendingSendCard()));
-        expect(find.byKey(const Key('pending-send-card')), findsOneWidget);
-        expect(confirmed(), findsNothing, reason: phase.name);
-        await tester.pumpWidget(const SizedBox());
-      }
-    });
+    testWidgets(
+      'unmatched and pending sends never claim inclusion or finality',
+      (tester) async {
+        for (final phase in [
+          PendingSendPhase.submitted,
+          PendingSendPhase.outcomeUnknown,
+          PendingSendPhase.nonceUsedUnmatched,
+        ]) {
+          storage.pendingSend = saved(phase: phase);
+          repository.accountNonceResult = phase == PendingSendPhase.submitted
+              ? const Right('7')
+              : const Right('8');
+          await pump(tester, const Scaffold(body: PendingSendCard()));
+          expect(find.byKey(const Key('pending-send-card')), findsOneWidget);
+          expect(confirmed(), findsNothing, reason: phase.name);
+          expect(find.text('Send included'), findsNothing, reason: phase.name);
+          expect(find.textContaining('Do not resend.'), findsOneWidget);
+          await tester.pumpWidget(const SizedBox());
+        }
+      },
+    );
 
-    testWidgets('shows the outcome until dismissed', (tester) async {
-      storage.pendingSend = saved(
-        phase: PendingSendPhase.included,
-        block: 4242,
+    for (final network in signingNetworks.selectable) {
+      testWidgets(
+        '${network.label} restores inclusion without finality until dismissed',
+        (tester) async {
+          AppNetwork.debugOverride(signingNetworks, saved: network.networkId);
+          addTearDown(AppNetwork.debugReset);
+          storage.pendingSend = saved(
+            phase: PendingSendPhase.included,
+            block: 4242,
+          );
+          await pump(tester, const Scaffold(body: PendingSendCard()));
+          expect(find.text('Send included'), findsOneWidget);
+          expect(find.textContaining('Finality unverified'), findsOneWidget);
+          expect(find.textContaining('Do not resend.'), findsOneWidget);
+          expect(confirmed(), findsNothing);
+          expect(find.byIcon(Icons.check_circle_outline), findsNothing);
+          expect(find.textContaining('block 4242'), findsOneWidget);
+          expect(find.textContaining(network.label), findsOneWidget);
+          expect(find.byKey(const Key('pending-send-check-now')), findsNothing);
+
+          await tester.tap(find.byKey(const Key('pending-send-dismiss')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('pending-send-card')), findsNothing);
+          expect(storage.pendingSend, isNull);
+        },
       );
-      await pump(tester, const Scaffold(body: PendingSendCard()));
-      expect(find.text('Send confirmed'), findsOneWidget);
-      expect(find.textContaining('block 4242'), findsOneWidget);
-      expect(find.byKey(const Key('pending-send-check-now')), findsNothing);
-
-      await tester.tap(find.byKey(const Key('pending-send-dismiss')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('pending-send-card')), findsNothing);
-      expect(storage.pendingSend, isNull);
-    });
-
+    }
     testWidgets('a waiting send cannot be dismissed', (tester) async {
       storage.pendingSend = saved();
       await pump(tester, const Scaffold(body: PendingSendCard()));
@@ -347,10 +372,14 @@ void main() {
         ..includedBlockResult = const Right(4242);
       await tester.pump(pendingSendPollInterval);
       await tester.pumpAndSettle();
-      expect(find.text('Send confirmed'), findsOneWidget);
+      expect(find.text('Send included'), findsOneWidget);
+      expect(find.textContaining('Finality unverified'), findsOneWidget);
+      expect(find.textContaining('Do not resend.'), findsOneWidget);
+      expect(confirmed(), findsNothing);
+      expect(find.byIcon(Icons.check_circle_outline), findsNothing);
     });
 
-    testWidgets('stops reading the chain once settled', (tester) async {
+    testWidgets('stops reading history once included', (tester) async {
       storage.pendingSend = saved();
       repository
         ..accountNonceResult = const Right('8')

@@ -52,7 +52,7 @@ void main() {
       expect(failure.statusCode, 409);
       expect(
         failure.message,
-        'Previous transfer still pending; try again after it confirms',
+        'Previous transfer still pending. Check wallet history. Do not resend.',
       );
     }, (_) => fail('Conflict must not report success'));
     expect(calls.map((r) => r.method), ['GET', 'POST']);

@@ -238,6 +238,32 @@ void main() {
   );
 
   testWidgets(
+    'a history status alone cannot verify finality in activity details',
+    (tester) async {
+      final backend = _Backend(
+        (o) => Response(
+          requestOptions: o,
+          statusCode: 200,
+          data: _window(
+            [
+              {..._item('outgoing', from: _own), 'status': 'confirmed'},
+            ],
+            offset: 0,
+            total: 1,
+          ),
+        ),
+      );
+      await _pumpWallet(tester, backend);
+      expect(find.text('Block 1300'), findsOneWidget);
+      expect(find.text('Finality unverified'), findsOneWidget);
+      await tester.tap(find.byType(TransactionTile));
+      await _settle(tester);
+      expect(find.text('Included. Finality unverified.'), findsOneWidget);
+      expect(find.text('confirmed'), findsNothing);
+    },
+  );
+
+  testWidgets(
     '501 from the backend reaches the screen as the unavailable card',
     (tester) async {
       final backend = _Backend(
@@ -641,6 +667,8 @@ void main() {
       await _pumpWallet(tester, backend);
       expect(find.text('+0.00000001 WRF'), findsOneWidget);
       expect(find.text('-184467440737.09551615 WRF'), findsOneWidget);
+      expect(find.text('Finality unverified'), findsNWidgets(2));
+      expect(find.text('pending'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('transaction:received')),
         findsOneWidget,
