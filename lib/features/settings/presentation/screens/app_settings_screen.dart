@@ -284,8 +284,10 @@ class AppSettingsScreen extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.play_circle_outline),
                 title: const Text('Replay onboarding tour'),
-                subtitle: const Text(
-                  'Show the first-run walkthrough again with wallet, collect, and earnings tips.',
+                subtitle: Text(
+                  AppNetwork.active.isMainnet
+                      ? 'Show the first-run walkthrough again with wallet and collect tips.'
+                      : 'Show the first-run walkthrough again with wallet, collect, and earnings tips.',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () async {
@@ -300,8 +302,10 @@ class AppSettingsScreen extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.info_outline),
                 title: const Text('About'),
-                subtitle: const Text(
-                  'App name, licence, testnet notice and open-source notices.',
+                subtitle: Text(
+                  AppNetwork.active.isMainnet
+                      ? 'App name, licence and open-source notices.'
+                      : 'App name, licence, testnet notice and open-source notices.',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showAboutDialog(

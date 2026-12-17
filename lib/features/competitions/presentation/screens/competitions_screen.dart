@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/layout/responsive_layout.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/network/public_read.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/public_read_widgets.dart';
@@ -72,7 +73,7 @@ class _CompetitionsScreenState extends ConsumerState<CompetitionsScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             Text(
-              'Every forecast the chain scores this week earns a point. No entry form and nothing to stake: if you forecast on the testnet, you are in. Points only, no prizes.',
+              'Every forecast the chain scores this week earns a point. No entry form and nothing to stake: if you forecast on ${AppNetwork.active.theNameInText}, you are in. Points only, no prizes.',
               style: TextStyle(color: muted, fontSize: 13),
             ),
             if (list != null && list.weeks.isNotEmpty) ...[
@@ -131,11 +132,14 @@ class _CompetitionsScreenState extends ConsumerState<CompetitionsScreen> {
                 onPick: (week) => setState(() => _week = week),
               ),
             ],
-            const SizedBox(height: 12),
-            const PublicLinkRow(
-              label: 'Start forecasting',
-              url: _forecastingGuide,
-            ),
+            // The guide is for testnet.
+            if (!AppNetwork.active.isMainnet) ...[
+              const SizedBox(height: 12),
+              const PublicLinkRow(
+                label: 'Start forecasting',
+                url: _forecastingGuide,
+              ),
+            ],
           ],
         ),
       ),

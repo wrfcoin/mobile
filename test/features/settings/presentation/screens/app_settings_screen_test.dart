@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wrfcoin_mobile/core/localization/app_localizations.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/core/preferences/app_preferences.dart';
 import 'package:wrfcoin_mobile/features/settings/presentation/screens/app_settings_screen.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/models/wallet_model.dart';
@@ -12,6 +13,7 @@ import 'package:wrfcoin_mobile/services/crypto/key_manager.dart';
 import 'package:wrfcoin_mobile/services/crypto/wallet_secure_storage.dart';
 
 import '../../../../test_helpers/fakes.dart';
+import '../../../../test_helpers/signing_networks.dart';
 
 class _NoWallet extends WalletNotifier {
   @override
@@ -192,6 +194,27 @@ void main() {
     expect(find.text('WRFCoin'), findsOneWidget);
     expect(find.text('Licensed under MIT OR Apache-2.0.'), findsOneWidget);
   });
+
+  for (final (network, mentionsTestnet) in const [
+    ('testnet', true),
+    ('mainnet', false),
+  ]) {
+    testWidgets('About mentions the testnet notice on $network: '
+        '$mentionsTestnet', (tester) async {
+      AppNetwork.debugOverride(signingNetworks, saved: network);
+      addTearDown(AppNetwork.debugReset);
+      tester.view.physicalSize = const Size(1280, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app());
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('testnet notice'),
+        mentionsTestnet ? findsOneWidget : findsNothing,
+      );
+      expect(find.textContaining('open-source notices'), findsOneWidget);
+    });
+  }
 
   group('Emergency Wipe', () {
     Finder wipe() => find.text('Emergency Wipe');

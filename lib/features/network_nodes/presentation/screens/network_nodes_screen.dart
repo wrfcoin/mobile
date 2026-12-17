@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/layout/responsive_layout.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/network/public_read.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/public_read_widgets.dart';
@@ -44,7 +45,7 @@ class NetworkNodesScreen extends ConsumerWidget {
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             Text(
-              'Who signs the blocks, who has bonded a node, and who checks weather readings on the WRFCoin testnet, read from the chain itself. Anyone can climb: run a node, bond it, then earn a seat as an attester and a producer.',
+              'Who signs the blocks, who has bonded a node, and who checks weather readings on ${AppNetwork.active.fullNameInText}, read from the chain itself. ${_whoCanTakePart()}',
               style: TextStyle(color: muted, fontSize: 13),
             ),
             const SizedBox(height: 16),
@@ -136,6 +137,14 @@ class _Loaded extends StatelessWidget {
   }
 }
 
+/// Mainnet starts with producers and attesters run by the project only; seats
+/// for others come in a later release.
+String _whoCanTakePart() => AppNetwork.active.isMainnet
+    ? 'At launch the project runs every block producer and attester. '
+          'Anyone can run a node and check every block.'
+    : 'Anyone can climb: run a node, bond it, then earn a seat as an '
+          'attester and a producer.';
+
 class _Ladder extends StatelessWidget {
   const _Ladder({required this.nodes});
 
@@ -154,19 +163,25 @@ class _Ladder extends StatelessWidget {
       ),
       (
         'Bonded node',
-        'Locks a bond and is paid each settlement epoch.',
+        AppNetwork.active.isMainnet
+            ? 'Locks a bond.'
+            : 'Locks a bond and is paid each settlement epoch.',
         nodes.bonded.ok ? '${nodes.bonded.nodes.length} bonded' : _unavailable,
       ),
       (
         'Attester',
-        'Confirms weather readings before they are paid.',
+        AppNetwork.active.isMainnet
+            ? 'Confirms weather readings. Run by the project at launch.'
+            : 'Confirms weather readings before they are paid.',
         nodes.attesters.ok
             ? '${nodes.attesters.ids.length} seated'
             : _unavailable,
       ),
       (
         'Producer',
-        'Signs the blocks.',
+        AppNetwork.active.isMainnet
+            ? 'Signs the blocks. Run by the project at launch.'
+            : 'Signs the blocks.',
         producers.ok
             ? '${producers.producing} of ${producers.members.length} producing'
             : _unavailable,
@@ -268,7 +283,7 @@ class _ProducersBody extends StatelessWidget {
           _ProducerRow(producer: p, read: w?.read),
         const SizedBox(height: 8),
         Text(
-          'Blocks ${publicCount(w?.fromHeight)}–${publicCount(w?.toHeight)}: ${publicCount(w?.read)} read$extras. Names come from the testnet genesis roster; activity comes from each block\'s producer key.',
+          'Blocks ${publicCount(w?.fromHeight)}–${publicCount(w?.toHeight)}: ${publicCount(w?.read)} read$extras. Names come from the ${AppNetwork.active.nameInText} genesis roster; activity comes from each block\'s producer key.',
           style: TextStyle(color: muted, fontSize: 12),
         ),
       ],
@@ -432,7 +447,7 @@ class _AttestersBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '${attesters.ids.length} seated${quorum == null ? '' : ' · $quorum must agree before a reading is paid'}',
+          '${attesters.ids.length} seated${quorum == null ? '' : ' · $quorum must agree ${AppNetwork.active.isMainnet ? 'on a reading' : 'before a reading is paid'}'}',
           style: TextStyle(color: muted, fontSize: 13),
         ),
         const SizedBox(height: 6),

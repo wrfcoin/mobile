@@ -7,6 +7,7 @@ import '../../../../core/errors/dio_error_mapper.dart';
 import '../../../../core/errors/failures.dart';
 import '../../../../core/formatting/app_formatters.dart';
 import '../../../../core/formatting/reported_amount.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/preferences/app_preferences.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_error_widget.dart';
@@ -186,20 +187,26 @@ class _PwsDashboardScreenState extends ConsumerState<PwsDashboardScreen> {
           : _error != null
           ? AppErrorWidget.fromFailure(_error!, onRetry: _loadStations)
           : _stations.isEmpty
-          ? const Center(
+          ? Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.router, size: 64, color: AppColors.textSecondary),
-                  SizedBox(height: 16),
-                  Text(
+                  const Icon(
+                    Icons.router,
+                    size: 64,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
                     'No stations linked',
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
-                  SizedBox(height: 8),
+                  const SizedBox(height: 8),
                   Text(
-                    'Link a weather station to start earning credits',
-                    style: TextStyle(color: AppColors.textSecondary),
+                    AppNetwork.active.isMainnet
+                        ? 'Link a weather station to share its readings'
+                        : 'Link a weather station to start earning credits',
+                    style: const TextStyle(color: AppColors.textSecondary),
                   ),
                 ],
               ),

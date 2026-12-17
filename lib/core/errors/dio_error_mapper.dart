@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../network/app_network.dart';
 import 'failures.dart';
 
 /// Error code backend#1199 sends with a 503 when its core4 Reader credential
@@ -52,7 +53,8 @@ class DioErrorMapper {
     if (statusCode == 501) {
       return NotAvailableFailure(
         _extractMessage(error) ??
-            'This feature is not available on the testnet yet.',
+            'This feature is not available on '
+                '${AppNetwork.active.theNameInText} yet.',
         detail: _extractDetail(error),
       );
     }

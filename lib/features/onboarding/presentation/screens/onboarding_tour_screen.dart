@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/network/app_network.dart';
 import '../providers/onboarding_controller.dart';
 
 class OnboardingTourScreen extends ConsumerStatefulWidget {
@@ -16,23 +17,28 @@ class _OnboardingTourScreenState extends ConsumerState<OnboardingTourScreen> {
   int _currentPage = 0;
   bool _dontShowAgain = true;
 
-  final List<_OnboardingPage> _pages = const [
+  /// Mainnet promises no pay.
+  final List<_OnboardingPage> _pages = [
     _OnboardingPage(
       title: 'Welcome',
       subtitle: 'Turn your phone into a weather station',
-      description: 'WRFCoin collects local readings, improves forecasts, and rewards contributors with WRF. Start by connecting your first sensor.',
+      description: AppNetwork.active.isMainnet
+          ? 'WRFCoin collects local readings to improve forecasts. Start by connecting your first sensor.'
+          : 'WRFCoin collects local readings, improves forecasts, and rewards contributors with WRF. Start by connecting your first sensor.',
       icon: Icons.wb_sunny_outlined,
     ),
-    _OnboardingPage(
+    const _OnboardingPage(
       title: 'Setup',
       subtitle: 'Set up your first station',
       description: 'Connect a weather sensor or enable device readings. Sensors let you collect pressure, temperature, and humidity data continuously.',
       icon: Icons.sensors_outlined,
     ),
     _OnboardingPage(
-      title: 'Earn',
+      title: AppNetwork.active.isMainnet ? 'Contribute' : 'Earn',
       subtitle: 'Make your first submission',
-      description: 'Each verified weather reading helps improve forecasts and earns you WRF tokens. Submissions sync automatically.',
+      description: AppNetwork.active.isMainnet
+          ? 'Each verified weather reading helps improve forecasts. Submissions sync automatically.'
+          : 'Each verified weather reading helps improve forecasts and earns you WRF tokens. Submissions sync automatically.',
       icon: Icons.toll_outlined,
     ),
   ];
