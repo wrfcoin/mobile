@@ -40,3 +40,13 @@ The profile helper also requires `WRFCOIN_CHAIN_ID` and passes it unchanged.
 For example, set `WRFCOIN_CHAIN_ID=<confirmed-chain-id>` before running
 `scripts/build_profile_apk.sh <https-api-url>`. Its stub-only control is
 `bash scripts/test_build_profile_apk_gate.sh`; no APK or network access is needed.
+
+## Which network an install starts on
+
+`--dart-define=DEFAULT_NETWORK=mainnet` starts new installs on mainnet. It needs
+`--dart-define=MAINNET_API_BASE_URL=<https-api-url>`: without it the build does not
+compile (the same script checks this). Left out, new installs start on testnet.
+
+The default is for new installs only. An install that was used before stays on testnet
+until its user picks a network in Settings, and is told once that mainnet is available.
+See `NetworkPreferences.load`.

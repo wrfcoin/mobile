@@ -80,6 +80,17 @@ class NetworkCatalog {
     required this.defaultNetwork,
   });
 
+  /// [buildCatalog] only. A const assert, so a contradictory build does not
+  /// compile instead of quietly starting everyone on testnet.
+  const NetworkCatalog._build({
+    required this.testnet,
+    required this.mainnet,
+    required this.defaultNetwork,
+  }) : assert(
+         defaultNetwork != WrfNetwork.mainnet || mainnet != null,
+         'DEFAULT_NETWORK=mainnet needs MAINNET_API_BASE_URL',
+       );
+
   final NetworkProfile testnet;
 
   /// Null when this build has no mainnet endpoint (no switch is offered).
@@ -144,7 +155,7 @@ class AppNetwork {
   );
 
   /// This build's networks.
-  static const NetworkCatalog buildCatalog = NetworkCatalog(
+  static const NetworkCatalog buildCatalog = NetworkCatalog._build(
     testnet: NetworkProfile._buildTestnet(
       chainId: _testnetChainId,
       apiBaseUrl: _testnetApi,
