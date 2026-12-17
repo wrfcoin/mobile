@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/localization/app_localizations.dart';
+import '../../../../core/network/web_origin.dart';
 import '../../../../core/preferences/app_preferences.dart';
 import '../../../../core/widgets/app_snackbars.dart';
 import '../../../../core/widgets/confirm_dialog.dart';
@@ -17,13 +18,13 @@ class PrivacyCenterScreen extends ConsumerStatefulWidget {
 }
 
 class _PrivacyCenterScreenState extends ConsumerState<PrivacyCenterScreen> {
-  static const _privacyPolicyUrl = 'https://wrfcoin.com/privacy';
-  static const _termsUrl = 'https://wrfcoin.com/terms';
-
   @override
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context);
     final preferences = ref.watch(appPreferencesProvider).preferences;
+    final origin = activeWebOrigin;
+    final privacy = origin?.resolve('/privacy').toString();
+    final terms = origin?.resolve('/terms').toString();
 
     return Scaffold(
       appBar: AppBar(title: Text(localizations.privacyCenter)),
@@ -115,17 +116,19 @@ class _PrivacyCenterScreenState extends ConsumerState<PrivacyCenterScreen> {
                 ListTile(
                   leading: const Icon(Icons.verified_user),
                   title: Text(localizations.privacyPolicy),
-                  subtitle: const Text(_privacyPolicyUrl),
-                  trailing: const Icon(Icons.copy),
-                  onTap: () => _copyLink(context, _privacyPolicyUrl),
+                  enabled: privacy != null,
+                  subtitle: privacy == null ? null : Text(privacy),
+                  trailing: privacy == null ? null : const Icon(Icons.copy),
+                  onTap: privacy == null ? null : () => _copyLink(context, privacy),
                 ),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.description_outlined),
                   title: Text(localizations.termsOfService),
-                  subtitle: const Text(_termsUrl),
-                  trailing: const Icon(Icons.copy),
-                  onTap: () => _copyLink(context, _termsUrl),
+                  enabled: terms != null,
+                  subtitle: terms == null ? null : Text(terms),
+                  trailing: terms == null ? null : const Icon(Icons.copy),
+                  onTap: terms == null ? null : () => _copyLink(context, terms),
                 ),
               ],
             ),

@@ -9,6 +9,7 @@ import '../../../../core/layout/responsive_layout.dart';
 import '../../../../services/crypto/key_manager.dart';
 import '../../../../services/security/screen_security_service.dart';
 import '../providers/wallet_security_provider.dart';
+import '../widgets/recovery_word_list.dart';
 import '../widgets/safety_notice.dart';
 
 /// What the user types before the words can be shown.
@@ -217,23 +218,7 @@ class _RecoveryPhraseScreenState extends ConsumerState<RecoveryPhraseScreen>
         ),
         child: _obscured
             ? const Text('Hidden while the app is in the background')
-            : Wrap(
-                spacing: 16,
-                runSpacing: 8,
-                children: [
-                  for (var i = 0; i < _words.length; i++)
-                    SizedBox(
-                      width: 120,
-                      child: Text(
-                        '${i + 1}. ${_words[i]}',
-                        style: const TextStyle(
-                          height: 1.5,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+            : RecoveryWordList(words: _words),
       ),
       const SizedBox(height: 16),
       FilledButton(

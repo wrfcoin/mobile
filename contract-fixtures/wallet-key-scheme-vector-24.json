@@ -1,0 +1,7 @@
+{
+  "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+  "passphrase": "",
+  "derivation": "slip10-ed25519-master (HMAC-SHA512 key \"ed25519 seed\", IL, no child path)",
+  "ed25519_public_key_hex": "7afa7190d9f5daeaa45d9650ed3ce7c0973bb0e35f7361bf858389a8cf1c3f3c",
+  "address": "0x8c5c2fb4c5f11ff2b9f33e5918ca1e12b8b3711d"
+}

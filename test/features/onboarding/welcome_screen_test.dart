@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:wrfcoin_mobile/core/feature_flags/feature_flags.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/core/preferences/app_preferences.dart';
 import 'package:wrfcoin_mobile/features/collector/data/datasources/sensor_data_source.dart';
 import 'package:wrfcoin_mobile/services/crypto/key_manager.dart';
@@ -13,6 +14,7 @@ import 'package:wrfcoin_mobile/features/onboarding/presentation/screens/welcome_
 import 'package:wrfcoin_mobile/services/location/location_service.dart';
 
 import '../../test_helpers/fakes.dart';
+import '../../test_helpers/signing_networks.dart';
 
 class _FakeLocationService extends LocationService {
   _FakeLocationService({required this.grant});
@@ -224,9 +226,9 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Next'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Create a 12-word wallet'), findsOneWidget);
+      expect(find.text('Create a wallet'), findsOneWidget);
       expect(find.text('Use a passkey'), findsOneWidget);
-      expect(find.text('I already have a 12-word wallet'), findsOneWidget);
+      expect(find.text('I already have recovery words'), findsOneWidget);
       expect(
         find.textContaining('No sign-up, email or phone number'),
         findsOneWidget,
@@ -238,6 +240,24 @@ void main() {
       );
       // Next button is hidden on the last slide.
       expect(find.widgetWithText(FilledButton, 'Next'), findsNothing);
+    });
+
+    testWidgets('mainnet: a wallet starts with recovery words, not a passkey', (
+      tester,
+    ) async {
+      AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+      addTearDown(AppNetwork.debugReset);
+      await tester.pumpWidget(_wrap(child: const WelcomeScreen()));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Create a wallet'), findsOneWidget);
+      expect(find.text('I already have recovery words'), findsOneWidget);
+      expect(find.byKey(const Key('welcome-use-passkey')), findsNothing);
+      expect(find.textContaining('no words to write down'), findsNothing);
+      expect(find.textContaining('earn'), findsNothing);
     });
 
     testWidgets('a yes to location records the consent Collect needs', (
