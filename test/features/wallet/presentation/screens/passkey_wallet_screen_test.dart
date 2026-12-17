@@ -101,6 +101,29 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  group('getting coins', () {
+    tearDown(AppNetwork.debugReset);
+
+    for (final (network, offersCoins) in const [
+      ('testnet', true),
+      ('mainnet', false),
+    ]) {
+      testWidgets('$network: the page offers test tokens: $offersCoins', (
+        tester,
+      ) async {
+        AppNetwork.debugOverride(signingNetworks, saved: network);
+        SharedPreferences.setMockInitialValues({
+          PasskeyAddressNotifier.storageKey: _address,
+        });
+        await pump(tester);
+        final matcher = offersCoins ? findsOneWidget : findsNothing;
+        expect(find.textContaining('get test tokens'), matcher);
+        expect(find.text('Send or get tokens'), matcher);
+        expect(find.byKey(const Key('passkey-open-page')), findsOneWidget);
+      });
+    }
+  });
+
   group('opening the page', () {
     testWidgets('the button opens the browser tab', (tester) async {
       final browser = _RecordingBrowser();

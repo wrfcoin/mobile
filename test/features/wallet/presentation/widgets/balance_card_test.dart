@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/models/wallet_model.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/widgets/balance_card.dart';
+
+import '../../../../test_helpers/signing_networks.dart';
 
 Widget _card({
   String? balance,
@@ -24,6 +27,47 @@ String _text(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(Key(key))).data!;
 
 void main() {
+  group('on mainnet', () {
+    const startsAtZero =
+        'Your mainnet balance starts at zero. Test coins stay on Testnet.';
+    setUp(() => AppNetwork.debugOverride(signingNetworks, saved: 'mainnet'));
+    tearDown(AppNetwork.debugReset);
+
+    testWidgets('coins are not called test coins', (tester) async {
+      await tester.pumpWidget(_card(balance: '150000000', earned: '1'));
+      expect(find.text('Test coins have no value.'), findsNothing);
+      expect(find.text(startsAtZero), findsNothing);
+    });
+
+    testWidgets('a zero balance says it starts at zero, no more', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_card(balance: '0', earned: '0'));
+      expect(find.text(startsAtZero), findsOneWidget);
+      expect(find.text('Test coins have no value.'), findsNothing);
+    });
+
+    for (final availability in [
+      BalanceAvailability.unavailable,
+      BalanceAvailability.busy,
+    ]) {
+      testWidgets('an unread balance ($availability) is not called zero', (
+        tester,
+      ) async {
+        await tester.pumpWidget(_card(availability: availability));
+        expect(find.text(startsAtZero), findsNothing);
+      });
+    }
+  });
+
+  testWidgets('a zero testnet balance keeps the test coin line', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_card(balance: '0', earned: '0'));
+    expect(find.text('Test coins have no value.'), findsOneWidget);
+    expect(find.textContaining('starts at zero'), findsNothing);
+  });
+
   for (final entry in {
     '150000000': '1.5',
     '9007199254740993123456789': '90071992547409931.23456789',

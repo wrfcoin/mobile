@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../../core/layout/responsive_layout.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../services/crypto/key_manager.dart';
 import '../../data/models/faucet_models.dart';
@@ -11,6 +14,9 @@ import '../providers/faucet_provider.dart';
 /// Flow: request captcha → answer → claim. Backend rate-limit / cooldown /
 /// captcha errors are surfaced verbatim; success shows the dispensed amount
 /// and transaction hash. No optimistic / fake success states.
+///
+/// Mainnet has no faucet. An old or shared link can still open this route
+/// there, so it explains that instead and asks the server for nothing.
 class FaucetScreen extends ConsumerStatefulWidget {
   const FaucetScreen({super.key});
 
@@ -29,6 +35,7 @@ class _FaucetScreenState extends ConsumerState<FaucetScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (AppNetwork.active.isMainnet) return const _TestnetOnlyView();
     final state = ref.watch(faucetProvider);
     final notifier = ref.read(faucetProvider.notifier);
 
@@ -76,6 +83,52 @@ class _FaucetScreenState extends ConsumerState<FaucetScreen> {
                     ),
                 ],
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TestnetOnlyView extends StatelessWidget {
+  const _TestnetOnlyView();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Faucet')),
+      body: ResponsiveCenter(
+        maxContentWidth: 520,
+        child: SingleChildScrollView(
+          key: const Key('faucet-testnet-only'),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.water_drop_outlined,
+                size: 64,
+                color: AppColors.primary,
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'The faucet is on Testnet only',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'You are on Mainnet, which has no faucet. Your mainnet '
+                'balance starts at zero. Test coins stay on Testnet.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              FilledButton(
+                key: const Key('faucet-back-to-wallet'),
+                onPressed: () => context.go('/wallet'),
+                child: const Text('Back to wallet'),
+              ),
             ],
           ),
         ),

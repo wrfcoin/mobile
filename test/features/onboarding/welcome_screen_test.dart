@@ -142,6 +142,36 @@ void main() {
     }
   });
 
+  group('on mainnet', () {
+    setUp(() => AppNetwork.debugOverride(signingNetworks, saved: 'mainnet'));
+    tearDown(AppNetwork.debugReset);
+
+    for (final has in const [true, false]) {
+      testWidgets('the first slide does not call it a test network or promise '
+          'pay (barometer: $has)', (tester) async {
+        await tester.pumpWidget(
+          _wrap(child: const WelcomeScreen(), barometer: has),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Your mainnet balance starts at zero'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('est coins stay on Testnet'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('test network'), findsNothing);
+        expect(find.textContaining('test WRF'), findsNothing);
+        expect(find.textContaining('no money value'), findsNothing);
+        expect(
+          find.textContaining(RegExp('earn', caseSensitive: false)),
+          findsNothing,
+        );
+      });
+    }
+  });
+
   group('WelcomeScreen slides', () {
     testWidgets('first slide shows earn-loop pitch and Next button', (
       WidgetTester tester,

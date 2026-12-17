@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/network/app_network.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../wallet/data/models/wallet_model.dart';
 import '../../../../services/crypto/key_manager.dart';
@@ -236,15 +237,17 @@ class _StatusHeader extends StatelessWidget {
               value: s?.peerCount == null ? kUnknownValue : '${s!.peerCount}',
               valueKey: const Key('chain-peers'),
             ),
-            _Stat(
-              label: 'Faucet',
-              value: switch (s?.faucetFunded) {
-                true => 'Funded',
-                false => 'Empty',
-                null => 'Unknown',
-              },
-              valueKey: const Key('chain-faucet'),
-            ),
+            // Mainnet has no faucet.
+            if (!AppNetwork.active.isMainnet)
+              _Stat(
+                label: 'Faucet',
+                value: switch (s?.faucetFunded) {
+                  true => 'Funded',
+                  false => 'Empty',
+                  null => 'Unknown',
+                },
+                valueKey: const Key('chain-faucet'),
+              ),
           ],
         ),
       ),

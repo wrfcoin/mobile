@@ -119,7 +119,9 @@ class _PasskeyWalletScreenState extends ConsumerState<PasskeyWalletScreen> {
               onPressed: page == null ? null : _openPage,
               icon: const Icon(Icons.open_in_browser),
               label: Text(
-                saved == null ? 'Open the passkey page' : 'Send or get tokens',
+                saved == null || AppNetwork.active.isMainnet
+                    ? 'Open the passkey page'
+                    : 'Send or get tokens',
               ),
             ),
           ),
@@ -244,26 +246,28 @@ class _Limits extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Card(
-      key: Key('passkey-limits'),
+    return Card(
+      key: const Key('passkey-limits'),
       child: Padding(
-        padding: EdgeInsets.all(16),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Heading('What works where'),
-            SizedBox(height: 8),
+            const _Heading('What works where'),
+            const SizedBox(height: 8),
             _Limit(
               Icons.open_in_browser,
-              'In the browser tab: get test tokens, send and receive.',
+              AppNetwork.active.isMainnet
+                  ? 'In the browser tab: send and receive.'
+                  : 'In the browser tab: get test tokens, send and receive.',
             ),
-            _Limit(
+            const _Limit(
               Icons.visibility_outlined,
               'In this app: see the balance and show your address so people '
               "can pay you. The app has no key for this wallet, so it can't "
               'send or sign.',
             ),
-            _Limit(
+            const _Limit(
               Icons.sensors_outlined,
               'Collecting on this phone needs a wallet with recovery words. A '
               "passkey wallet can't do it from here.",
