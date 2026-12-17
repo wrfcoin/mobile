@@ -12,7 +12,7 @@ import '../providers/passkey_wallet_provider.dart';
 import '../providers/wallet_provider.dart';
 import 'receive_screen.dart' show AddressQr;
 
-/// A passkey wallet lives on wrfcoin.com. This screen opens that page in a
+/// This screen opens the selected network’s passkey wallet in a
 /// browser tab and, if the user wants, keeps the wallet's public address so the
 /// app can show its balance. It never presents that as being signed in: the app
 /// holds no key for this wallet.
@@ -74,6 +74,7 @@ class _PasskeyWalletScreenState extends ConsumerState<PasskeyWalletScreen> {
   @override
   Widget build(BuildContext context) {
     final saved = ref.watch(passkeyAddressProvider).asData?.value;
+    final page = passkeyWalletPage;
     final hasPhoneWallet = ref.watch(walletProvider).asData?.value != null;
 
     return Scaffold(
@@ -81,7 +82,10 @@ class _PasskeyWalletScreenState extends ConsumerState<PasskeyWalletScreen> {
       body: ResponsiveListView(
         maxContentWidth: 640,
         children: [
-          if (saved == null && AppNetwork.active.isMainnet) ...[
+          if (page == null) ...[
+            const Text('The passkey website is unavailable for this network.'),
+            if (saved != null) _SavedWallet(address: saved),
+          ] else if (saved == null && AppNetwork.active.isMainnet) ...[
             const Text(
               'On Mainnet, start with a wallet that has recovery words.',
             ),
@@ -93,8 +97,8 @@ class _PasskeyWalletScreenState extends ConsumerState<PasskeyWalletScreen> {
               'back here.',
             ),
           ] else if (saved == null) ...[
-            const Text(
-              'A passkey wallet lives on wrfcoin.com and unlocks with your '
+            Text(
+              'A passkey wallet lives on ${page.host} and unlocks with your '
               "phone's fingerprint or face. There is no phrase to write down, "
               'and no email or phone number.',
             ),
@@ -112,17 +116,17 @@ class _PasskeyWalletScreenState extends ConsumerState<PasskeyWalletScreen> {
             width: double.infinity,
             child: ElevatedButton.icon(
               key: const Key('passkey-open-page'),
-              onPressed: _openPage,
+              onPressed: page == null ? null : _openPage,
               icon: const Icon(Icons.open_in_browser),
               label: Text(
                 saved == null ? 'Open the passkey page' : 'Send or get tokens',
               ),
             ),
           ),
-          if (_openFailed) ...[
+          if (page != null && _openFailed) ...[
             const SizedBox(height: 8),
             SelectableText(
-              "Couldn't open a browser. Go to $passkeyWalletPage in any "
+              "Couldn't open a browser. Go to $page in any "
               'browser on this phone.',
               key: const Key('passkey-open-failed'),
               style: const TextStyle(color: AppColors.error),
@@ -131,14 +135,16 @@ class _PasskeyWalletScreenState extends ConsumerState<PasskeyWalletScreen> {
           if (saved == null) ...[
             const SizedBox(height: 24),
             _Heading(
-              AppNetwork.active.isMainnet
+              page == null || AppNetwork.active.isMainnet
                   ? 'Bring its address back'
                   : '2. Bring your address back (optional)',
             ),
             const SizedBox(height: 4),
-            const Text(
-              'Tap Copy address on that page, come back here and paste it. The '
-              'app then shows your balance.',
+            Text(
+              page == null
+                  ? 'Enter an existing wallet address to see its balance.'
+                  : 'Tap Copy address on that page, come back here and paste it. The '
+                      'app then shows your balance.',
             ),
             const SizedBox(height: 12),
             TextField(

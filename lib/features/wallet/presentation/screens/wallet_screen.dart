@@ -608,7 +608,7 @@ class _BackupReminderCard extends StatelessWidget {
   }
 }
 
-/// The way to a passkey wallet, which lives on wrfcoin.com. A saved address
+/// The way to a passkey wallet, which lives on the network website. A saved address
 /// reads as view only, never as a wallet this app can use.
 class _PasskeyWalletEntry extends ConsumerWidget {
   const _PasskeyWalletEntry();
@@ -626,7 +626,7 @@ class _PasskeyWalletEntry extends ConsumerWidget {
           saved == null
               ? AppNetwork.active.isMainnet
                     ? 'View one you already have'
-                    : 'Opens wrfcoin.com in a browser tab'
+                    : 'Open Testnet in a browser tab'
               : 'View only · ${saved.substring(0, 6)}…'
                     '${saved.substring(saved.length - 4)}',
         ),

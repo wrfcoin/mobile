@@ -136,9 +136,82 @@ void main() {
       ]);
       expect(
         urls.toSet().single.toString(),
-        'https://wrfcoin.com/wallet/passkey',
+        'https://testnet.wrfcoin.com/wallet/passkey',
       );
     });
+
+    test('both attempts follow the active profile, never the API host', () async {
+      addTearDown(AppNetwork.debugReset);
+      AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+      final urls = <String>[];
+      final browser = PasskeyBrowser(
+        launch: (url, {mode = LaunchMode.platformDefault}) async {
+          urls.add(url.toString());
+          return mode == LaunchMode.externalApplication;
+        },
+      );
+      expect(await browser.open(), isTrue);
+      AppNetwork.activate('testnet');
+      expect(await browser.open(), isTrue);
+      expect(urls, [
+        'https://mainnet.wrfcoin.com/wallet/passkey',
+        'https://mainnet.wrfcoin.com/wallet/passkey',
+        'https://testnet.wrfcoin.com/wallet/passkey',
+        'https://testnet.wrfcoin.com/wallet/passkey',
+      ]);
+    });
+
+    testWidgets('mainnet browser fallback names only the mainnet site', (
+      tester,
+    ) async {
+      addTearDown(AppNetwork.debugReset);
+      AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+      await pump(tester, browser: _RecordingBrowser(result: false));
+      await tester.tap(find.byKey(const Key('passkey-open-page')));
+      await tester.pumpAndSettle();
+      final fallback = tester.widget<SelectableText>(
+        find.byKey(const Key('passkey-open-failed')),
+      );
+      expect(fallback.data, contains('https://mainnet.wrfcoin.com/wallet/passkey'));
+      expect(find.textContaining('Create your passkey'), findsNothing);
+    });
+
+    for (final id in ['777', '112']) {
+      testWidgets('no passkey website for an unmatched chain $id', (
+        tester,
+      ) async {
+        addTearDown(AppNetwork.debugReset);
+        final selected = id == '777' ? WrfNetwork.testnet : WrfNetwork.mainnet;
+        final profile = NetworkProfile(
+          network: selected,
+          chainId: id,
+          apiBaseUrl: 'https://example.org/api',
+        );
+        AppNetwork.debugOverride(
+          NetworkCatalog(
+            testnet: selected == WrfNetwork.testnet ? profile : signingNetworks.testnet,
+            mainnet: selected == WrfNetwork.mainnet ? profile : null,
+            defaultNetwork: selected,
+          ),
+        );
+        expect(AppNetwork.active.chainId, id);
+        var calls = 0;
+        final browser = PasskeyBrowser(
+          launch: (url, {mode = LaunchMode.platformDefault}) async {
+            calls++;
+            return true;
+          },
+        );
+        expect(await browser.open(), isFalse);
+        expect(calls, 0);
+        await pump(tester, browser: browser);
+        final button = tester.widget<ElevatedButton>(
+          find.byKey(const Key('passkey-open-page')),
+        );
+        expect(button.onPressed, isNull);
+        expect(find.textContaining('unavailable for this network'), findsOneWidget);
+      });
+    }
 
     test('nothing can open it: false, not a throw', () async {
       final browser = PasskeyBrowser(
