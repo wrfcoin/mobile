@@ -50,6 +50,9 @@ Pending payments and station uploads stay on their original network.
 ### Fixed
 
 - An update of the readings database that was interrupted part way now resumes on the next start.
+- After a send, the app no longer calls a transfer settled because the relay said so. A transfer seen in a block shows as "Included. Finality unverified." Submitted, pending and unknown sends each say so, and each tells you not to send again. Recent Transactions and the activity details agree.
+- Weather records on the phone use the most recent readings, even after more than 5,000 are saved or when they were saved out of order, and each record says how many readings it is based on.
+- On the Collector Validation screen (Collect > validation), a history that could not be loaded says so and offers Retry, instead of looking empty. The other histories still show.
 
 ### Added
 
