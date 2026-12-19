@@ -201,6 +201,16 @@ def release_network_defines!(testnet_url)
     UI.user_error!("Expected a mainnet HTTPS origin with /api") unless url.end_with?("/api") && canonical_wallet_auth_origin?(url.delete_suffix("/api"))
     UI.user_error!("Use a separate Mainnet API") if url == testnet_url.delete_suffix("/")
     sh("bash", "scripts/validate-release-api-host.sh", url)
+    worker = env_or_nil("WRFCOIN_PRESSURE_WORKER_PUBKEY")
+    unless worker && worker.match?(/\A[0-9a-f]{64}\z/) && worker != "0" * 64
+      UI.user_error!("Mainnet releases require a verified WRFCOIN_PRESSURE_WORKER_PUBKEY")
+    end
+    genesis = env_or_nil("MAINNET_GENESIS_HASH")
+    unless genesis && genesis.match?(/\A[0-9a-f]{64}\z/) && genesis != "0" * 64 && genesis != worker
+      UI.user_error!("Mainnet releases require an independently verified MAINNET_GENESIS_HASH")
+    end
+    settings["MAINNET_GENESIS_HASH"] = genesis
+    settings["WRFCOIN_PRESSURE_WORKER_PUBKEY"] = worker
     settings["MAINNET_API_BASE_URL"] = url
   elsif selected == "mainnet" || required == "true"
     UI.user_error!("MAINNET_API_BASE_URL is required for this release")

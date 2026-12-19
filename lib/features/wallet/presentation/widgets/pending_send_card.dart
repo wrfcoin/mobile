@@ -6,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/wrf_units.dart';
 import '../../data/models/pending_send.dart';
 import '../providers/pending_send_provider.dart';
+import 'tx_reference_link.dart';
 
 String _short(String address) => address.length <= 16
     ? address
@@ -27,6 +28,12 @@ class PendingSendCard extends ConsumerWidget {
     final amount = wrfBaseUnitsToDisplay(send.amountBaseUnits);
     final what = '${amount ?? send.amountBaseUnits} WRF to ${_short(send.to)}';
     final notifier = ref.read(pendingSendProvider.notifier);
+    final hash = send.hash;
+    final showReceipt =
+        send.phase == PendingSendPhase.included &&
+        hash != null &&
+        RegExp(r'^(?:0x)?[0-9a-fA-F]{64}$').hasMatch(hash) &&
+        websiteTxPage(hash) != null;
     final (:title, :body, :icon, :color) = switch (send.phase) {
       PendingSendPhase.included => (
         title: 'Send included',
@@ -100,6 +107,10 @@ class PendingSendCard extends ConsumerWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(body),
+                  if (showReceipt) ...[
+                    const SizedBox(height: 8),
+                    TxReferenceLink(hash: hash, included: true),
+                  ],
                   if (onSendScreen && pending.blocksSend) ...[
                     const SizedBox(height: 8),
                     const Text(

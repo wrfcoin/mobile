@@ -16,9 +16,11 @@ def sh(*args)
   $checked << args.last
 end
 
-def flags(default, main, required = nil, test_chain = "888")
+def flags(default, main, required = nil, test_chain = "888", worker = "ab" * 32, genesis = "1e" * 32)
   ENV.replace({
     "WRFCOIN_API_BASE_URL" => "https://testnet.example.org/api",
+    "WRFCOIN_PRESSURE_WORKER_PUBKEY" => worker,
+    "MAINNET_GENESIS_HASH" => genesis,
     "WRFCOIN_CHAIN_ID" => test_chain, "WRFCOIN_TLS_PIN_SET" => "fixture",
     "DEFAULT_NETWORK" => default, "MAINNET_API_BASE_URL" => main,
     "REQUIRE_MAINNET" => required
@@ -33,6 +35,8 @@ failures = []
   args = flags(default, main)
   failures << "default" unless args.include?("--dart-define=DEFAULT_NETWORK=#{expected}")
   failures << "chain" unless args.include?("--dart-define=WRFCOIN_CHAIN_ID=888")
+  failures << "worker pin" unless args.include?("--dart-define=WRFCOIN_PRESSURE_WORKER_PUBKEY=#{"ab" * 32}") == !main.nil?
+  failures << "block-one pin" unless args.include?("--dart-define=MAINNET_GENESIS_HASH=#{"1e" * 32}") == !main.nil?
   expected_urls = main ? ["--dart-define=MAINNET_API_BASE_URL=#{main}"] : []
   failures << "endpoint" unless args.grep(/MAINNET_API_BASE_URL=/) == expected_urls
   failures << "host check" unless $checked == ["https://testnet.example.org/api", main].compact
@@ -61,5 +65,26 @@ end
     raise unless e.message.include?("WRFCOIN_CHAIN_ID")
   end
 end
+[nil, "", "00" * 32, "AB" * 32, "not-a-public-key"].each do |bad|
+  begin
+    flags("testnet", url, "true", "888", bad)
+    failures << "accepted a missing or malformed Mainnet worker pin"
+  rescue ArgumentError => e
+    raise unless e.message.include?("WRFCOIN_PRESSURE_WORKER_PUBKEY")
+  end
+end
+[nil, "", "00" * 32, "11" * 31, "12" * 33, "invalid", "ab" * 32].each do |bad|
+  begin
+    flags("mainnet", url, "true", "888", "ab" * 32, bad)
+    failures << "accepted missing or misbound genesis"
+  rescue ArgumentError => e
+    raise unless e.message.include?("MAINNET_GENESIS_HASH")
+  end
+end
+workflow = File.read(File.expand_path("../.github/workflows/mobile-release.yml", __dir__))
+%w[MAINNET_GENESIS_HASH WRFCOIN_PRESSURE_WORKER_PUBKEY].each do |variable|
+  expected = variable + ': $' + '{{ vars.' + variable + ' }}'
+  failures << "missing release variable #{variable}" unless workflow.lines.any? { |line| line.strip == expected }
+end
 abort failures.join(", ") unless failures.empty?
-puts "Release networks OK (5 valid configurations and 12 refusals)"
+puts "Release networks OK (5 valid configurations, 24 refusals, both workflow inputs)"

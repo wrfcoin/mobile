@@ -53,7 +53,25 @@ class _RepoPqDio {
               Response(
                 requestOptions: options,
                 statusCode: 200,
-                data: const <String, dynamic>{'nonce': '4'},
+                data: <String, dynamic>{
+                  'address': options.path.split('/')[2],
+                  'nonce': '4',
+                  'spendable_base_units': '600000000',
+                  'chain': {
+                    'chainId': '111',
+                    'networkId': 'mainnet',
+                    'genesisHash': 'ba' * 32,
+                  },
+                  'transfer_fee': {
+                    'active': true,
+                    'scheduled': true,
+                    'sponsorable': true,
+                    'base_units': '5000',
+                    'burned': true,
+                    'feature': 'transfer_fee_burn',
+                    'next_height': 62205,
+                  },
+                },
               ),
             );
             return;
@@ -125,7 +143,11 @@ void main() {
     AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
     addTearDown(AppNetwork.debugReset);
     final server = _RepoPqDio();
-    final repo = WalletRepositoryImpl(WalletRemoteDataSource(server.dio()));
+    final remote = WalletRemoteDataSource(
+      server.dio(),
+      mainnetGenesisHash: 'ba' * 32,
+    );
+    final repo = WalletRepositoryImpl(remote);
     final account = await HybridPqAccount.deriveFromMnemonic(mnemonic);
     try {
       final statusRes = await repo.getTaggedKeyStatus(account.classicalAddress);
@@ -156,7 +178,9 @@ void main() {
 
       // Hybrid PQ send submits verifiable tagged_key_auth over domain 111/mainnet.
       String? recordedNonce;
+      final reviewed = await remote.getTransferFee(account.classicalAddress);
       final sendRes = await repo.sendHybridPqTransaction(
+        reviewedFee: reviewed,
         from: account.classicalAddress,
         to: to,
         amountBaseUnits: '250000000',
@@ -193,6 +217,7 @@ void main() {
       // 409 maps to pendingTransferMessage just like classical sendTransaction.
       server.forceSendStatus = 409;
       final conflict = await repo.sendHybridPqTransaction(
+        reviewedFee: reviewed,
         from: account.classicalAddress,
         to: to,
         amountBaseUnits: '100000000',

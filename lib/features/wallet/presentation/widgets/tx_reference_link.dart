@@ -15,10 +15,12 @@ class TxReferenceLink extends StatelessWidget {
   const TxReferenceLink({
     super.key,
     required this.hash,
+    this.included = false,
     this.launch = launchUrl,
   });
 
   final String hash;
+  final bool included;
 
   /// [launchUrl], replaced in tests.
   final Future<bool> Function(Uri url, {LaunchMode mode}) launch;
@@ -30,8 +32,9 @@ class TxReferenceLink extends StatelessWidget {
     ]) {
       try {
         if (await launch(url, mode: mode)) return;
-      } catch (error) {
-        debugPrint('Transaction page did not open (${mode.name}): $error');
+      } catch (_) {
+        // A platform exception can contain the full transaction URL.
+        debugPrint('Transaction page did not open (${mode.name}).');
       }
     }
     if (context.mounted) {
@@ -66,8 +69,9 @@ class TxReferenceLink extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          'Tap to see it on ${page.host}. It can take about a minute to show '
-          'in a block.',
+          included
+              ? 'Tap to check the block on ${page.host}. This shares the transaction ID with the explorer.'
+              : 'Tap to see it on ${page.host}. It can take about a minute to show in a block.',
           key: const Key('tx-reference-note'),
           style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
         ),

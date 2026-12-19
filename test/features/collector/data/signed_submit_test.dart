@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wrfcoin_mobile/features/collector/data/datasources/battery_monitor.dart';
 import 'package:wrfcoin_mobile/features/collector/data/datasources/sensor_data_source.dart';
@@ -45,6 +46,39 @@ void main() {
     store = FakeCollectorLocalStore();
     session = await syntheticCollectKey();
   });
+
+  test(
+    '111 keeps each missing receipt queued while still trying the following reading',
+    () async {
+      addTearDown(AppNetwork.debugReset);
+      AppNetwork.debugOverride(
+        const NetworkCatalog(
+          testnet: NetworkProfile(
+            network: WrfNetwork.testnet,
+            chainId: '888',
+            apiBaseUrl: 'https://testnet.example.org/api',
+          ),
+          mainnet: NetworkProfile(
+            network: WrfNetwork.mainnet,
+            chainId: '111',
+            apiBaseUrl: 'https://mainnet.example.org/api',
+          ),
+          defaultNetwork: WrfNetwork.mainnet,
+        ),
+        saved: 'mainnet',
+      );
+      backend.mainnetSubmit = true;
+      final result = await repo(backend.buildDio()).submitBatch(
+        readings(2),
+        walletAddress: syntheticAddress,
+        signer: session,
+      );
+      expect(backend.verifiedAuthSignatures, hasLength(2));
+      expect(result.acceptedCount, 0);
+      expect(store.pendingCount, 2);
+      expect(result.errorMessage, contains('receipt'));
+    },
+  );
 
   test('prepare, then a locally signed submit with the same body', () async {
     final result = await repo(backend.buildDio()).submitBatch(

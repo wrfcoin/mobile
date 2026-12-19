@@ -6,6 +6,7 @@ import '../../../../services/storage/local_db.dart';
 import '../../data/repositories/collector_repository_impl.dart';
 import '../../data/services/collector_preferences.dart';
 import '../providers/collector_provider.dart';
+import '../widgets/pressure_receipt_card.dart';
 
 class CollectorValidationScreen extends ConsumerStatefulWidget {
   const CollectorValidationScreen({super.key});
@@ -124,6 +125,8 @@ class _CollectorValidationScreenState
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (state.lastWorkReceipt case final receipt?)
+              PressureReceiptCard(receipt:receipt,commitId:state.lastCommitId),
             _section(
               _readings,
               'recent readings',

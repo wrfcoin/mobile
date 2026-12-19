@@ -37,13 +37,17 @@ class WalletRemoteDataSource {
   static const creditPageSize = 100;
 
   final Dio _dio;
+  final String mainnetGenesisHash;
   final TransferSigningDomain _signingDomain;
   final WalletSetupService _walletSetup = WalletSetupService();
 
   /// [signingDomain] defaults to the active network's (read when this data
   /// source is built; a network switch restarts the app).
-  WalletRemoteDataSource(this._dio, {TransferSigningDomain? signingDomain})
-    : _signingDomain = signingDomain ?? TransferSigningDomain.configured;
+  WalletRemoteDataSource(
+    this._dio, {
+    TransferSigningDomain? signingDomain,
+    this.mainnetGenesisHash = AppNetwork.mainnetGenesis,
+  }) : _signingDomain = signingDomain ?? TransferSigningDomain.configured;
 
   /// Balance and total earned from the public read
   /// `GET /public/balance/0x<40 hex>` (backend#30, #34).
@@ -181,6 +185,14 @@ class WalletRemoteDataSource {
   /// Owner-bound since backend#1199: the JWT `sub` must equal [address] or
   /// the backend answers 403.
   Future<String> getAccountNonce(String address) async {
+    _requireActiveDomain();
+    if (_signingDomain.networkId == 'mainnet') {
+      final verified = await getTransferFee(address);
+      if (verified.nonce == null) {
+        throw StateError('Could not confirm the Mainnet account nonce.');
+      }
+      return verified.nonce!;
+    }
     final response = await _dio.get(ApiConstants.walletAccountNonce(address));
     final payload = _unwrapMap(response.data);
     final nonce = payload['nonce']?.toString() ?? '';
@@ -193,10 +205,42 @@ class WalletRemoteDataSource {
   /// The network fee from the same owner-bound nonce answer. The edge admits
   /// only a lowercase address and no query here.
   Future<TransferFeeQuote> getTransferFee(String address) async {
+    _requireActiveDomain();
     final response = await _dio.get(
       ApiConstants.walletAccountNonce(address.trim().toLowerCase()),
     );
-    return TransferFeeQuote.fromNonceResponse(_unwrapMap(response.data));
+    _requireActiveDomain();
+    final payload = _unwrapMap(response.data);
+    if (_signingDomain.networkId == 'mainnet') {
+      return TransferFeeQuote.fromMainnetResponse(
+        payload,
+        owner: address.trim().toLowerCase(),
+        expectedBlockOne: mainnetGenesisHash,
+      );
+    }
+    return TransferFeeQuote.fromNonceResponse(payload);
+  }
+
+  Future<String> _reviewedNonce(
+    String sender,
+    String amount,
+    TransferFeeQuote? reviewed,
+  ) async {
+    _requireActiveDomain();
+    if (_signingDomain.networkId != 'mainnet') return getAccountNonce(sender);
+    if (reviewed == null ||
+        reviewed.blockOne == null ||
+        reviewed.address != sender) {
+      throw StateError('A fresh Mainnet fee review is required.');
+    }
+    final current = await getTransferFee(sender);
+    if (!current.confirms(reviewed) ||
+        BigInt.parse(amount) + current.baseUnits! > current.spendable!) {
+      throw StateError(
+        'Wallet, balance or fee changed. Review the transfer again.',
+      );
+    }
+    return current.nonce!;
   }
 
   /// The block this wallet's chain history puts [hash] in, or null if it isn't
@@ -234,6 +278,7 @@ class WalletRemoteDataSource {
     required String amountBaseUnits,
     required Ed25519TransferSigner signer,
     Future<void> Function(String nonce)? onBeforeSubmit,
+    TransferFeeQuote? reviewedFee,
   }) async {
     final sender = from.trim().toLowerCase();
     final recipient = to.trim().toLowerCase();
@@ -248,7 +293,8 @@ class WalletRemoteDataSource {
       throw StateError('Signing key does not control the sending address');
     }
 
-    final nonce = await getAccountNonce(sender);
+    final nonce = await _reviewedNonce(sender, amountBaseUnits, reviewedFee);
+    _requireActiveDomain();
     final body = await buildSignedTransferBody(
       signer: signer,
       domain: _signingDomain,
@@ -257,7 +303,13 @@ class WalletRemoteDataSource {
       amountBaseUnits: amountBaseUnits,
       nonce: nonce,
     );
+    _requireActiveDomain();
+    if (_signingDomain.networkId == 'mainnet') {
+      await _reviewedNonce(sender, amountBaseUnits, reviewedFee);
+    }
+    _requireActiveDomain();
     await onBeforeSubmit?.call(nonce);
+    _requireActiveDomain();
     final response = await _dio.post(
       ApiConstants.walletSend,
       data: body,
@@ -364,6 +416,7 @@ class WalletRemoteDataSource {
     required String amountBaseUnits,
     required HybridPqAccount account,
     Future<void> Function(String nonce)? onBeforeSubmit,
+    TransferFeeQuote? reviewedFee,
   }) async {
     final sender = from.trim().toLowerCase();
     final recipient = to.trim().toLowerCase();
@@ -377,7 +430,7 @@ class WalletRemoteDataSource {
       );
     }
     _requireActiveDomain();
-    final nonce = await getAccountNonce(sender);
+    final nonce = await _reviewedNonce(sender, amountBaseUnits, reviewedFee);
     _requireActiveDomain();
     final body = await buildHybridSignedTransfer(
       chainId: _signingDomain.chainId,
@@ -388,6 +441,10 @@ class WalletRemoteDataSource {
       nonce: int.parse(nonce),
       account: account,
     );
+    _requireActiveDomain();
+    if (_signingDomain.networkId == 'mainnet') {
+      await _reviewedNonce(sender, amountBaseUnits, reviewedFee);
+    }
     _requireActiveDomain();
     await onBeforeSubmit?.call(nonce);
     _requireActiveDomain();
@@ -459,6 +516,9 @@ class WalletRemoteDataSource {
 
     while (current is Map) {
       final map = Map<String, dynamic>.from(current);
+      if (map['success'] == false || map['ok'] == false) {
+        throw StateError('Wallet API reported a failed request.');
+      }
       final nested = map['data'];
       if (nested is Map) {
         current = nested;

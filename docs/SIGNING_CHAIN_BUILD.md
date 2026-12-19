@@ -50,3 +50,18 @@ compile (the same script checks this). Left out, new installs start on testnet.
 The default is for new installs only. An install that was used before stays on testnet
 until its user picks a network in Settings, and is told once that mainnet is available.
 See `NetworkPreferences.load`.
+
+## Mainnet block and worker identity
+
+For any build with MAINNET_API_BASE_URL, provide the public variables
+MAINNET_GENESIS_HASH and WRFCOIN_PRESSURE_WORKER_PUBKEY as distinct nonzero
+64-character lowercase hexadecimal strings. Use the actual block-one hash
+agreed by independent readers on the intended network and the reviewed
+weather worker verification key. These values are public. Never use a private
+key, recovery words, token, input digest or a rehearsal pin for another run.
+
+Fastlane supplies them as Dart defines. Both local and workflow releases need
+these settings, even if Testnet is selected by default. Direct builds must
+supply the two defines too. A build that only offers Testnet needs neither.
+A syntactically valid pin still requires an independent comparison at release.
+When the actual first block is not yet known, keep the Mainnet client on hold.

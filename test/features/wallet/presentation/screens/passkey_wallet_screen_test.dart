@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wrfcoin_mobile/core/errors/failures.dart';
 import 'package:wrfcoin_mobile/core/network/app_network.dart';
+import 'package:wrfcoin_mobile/core/network/web_origin.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/models/wallet_model.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/repositories/wallet_repository_impl.dart';
 import 'package:wrfcoin_mobile/features/wallet/presentation/providers/passkey_wallet_provider.dart';
@@ -163,26 +164,29 @@ void main() {
       );
     });
 
-    test('both attempts follow the active profile, never the API host', () async {
-      addTearDown(AppNetwork.debugReset);
-      AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
-      final urls = <String>[];
-      final browser = PasskeyBrowser(
-        launch: (url, {mode = LaunchMode.platformDefault}) async {
-          urls.add(url.toString());
-          return mode == LaunchMode.externalApplication;
-        },
-      );
-      expect(await browser.open(), isTrue);
-      AppNetwork.activate('testnet');
-      expect(await browser.open(), isTrue);
-      expect(urls, [
-        'https://mainnet.wrfcoin.com/wallet/passkey',
-        'https://mainnet.wrfcoin.com/wallet/passkey',
-        'https://testnet.wrfcoin.com/wallet/passkey',
-        'https://testnet.wrfcoin.com/wallet/passkey',
-      ]);
-    });
+    test(
+      'both attempts follow the active profile, never the API host',
+      () async {
+        addTearDown(AppNetwork.debugReset);
+        AppNetwork.debugOverride(signingNetworks, saved: 'mainnet');
+        final urls = <String>[];
+        final browser = PasskeyBrowser(
+          launch: (url, {mode = LaunchMode.platformDefault}) async {
+            urls.add(url.toString());
+            return mode == LaunchMode.externalApplication;
+          },
+        );
+        expect(await browser.open(), isTrue);
+        AppNetwork.activate('testnet');
+        expect(await browser.open(), isTrue);
+        expect(urls, [
+          'https://mainnet.wrfcoin.com/wallet/passkey',
+          'https://mainnet.wrfcoin.com/wallet/passkey',
+          'https://testnet.wrfcoin.com/wallet/passkey',
+          'https://testnet.wrfcoin.com/wallet/passkey',
+        ]);
+      },
+    );
 
     testWidgets('mainnet browser fallback names only the mainnet site', (
       tester,
@@ -195,7 +199,10 @@ void main() {
       final fallback = tester.widget<SelectableText>(
         find.byKey(const Key('passkey-open-failed')),
       );
-      expect(fallback.data, contains('https://mainnet.wrfcoin.com/wallet/passkey'));
+      expect(
+        fallback.data,
+        contains('https://mainnet.wrfcoin.com/wallet/passkey'),
+      );
       expect(find.textContaining('Create your passkey'), findsNothing);
     });
 
@@ -212,12 +219,25 @@ void main() {
         );
         AppNetwork.debugOverride(
           NetworkCatalog(
-            testnet: selected == WrfNetwork.testnet ? profile : signingNetworks.testnet,
+            testnet: selected == WrfNetwork.testnet
+                ? profile
+                : const NetworkProfile(
+                    network: WrfNetwork.testnet,
+                    chainId: '777',
+                    apiBaseUrl: 'https://example.org/api',
+                  ),
             mainnet: selected == WrfNetwork.mainnet ? profile : null,
             defaultNetwork: selected,
           ),
         );
-        expect(AppNetwork.active.chainId, id);
+        expect(webOriginFor(profile), isNull);
+        if (selected == WrfNetwork.mainnet) {
+          // Mainnet 112 is excluded by selection. Also check that the
+          // unmatched Testnet fallback cannot open any wallet website.
+          expect(AppNetwork.catalog.selectable, isNot(contains(profile)));
+          expect(AppNetwork.active.isMainnet, isFalse);
+        }
+        expect(AppNetwork.active.chainId, '777');
         var calls = 0;
         final browser = PasskeyBrowser(
           launch: (url, {mode = LaunchMode.platformDefault}) async {
@@ -232,7 +252,10 @@ void main() {
           find.byKey(const Key('passkey-open-page')),
         );
         expect(button.onPressed, isNull);
-        expect(find.textContaining('unavailable for this network'), findsOneWidget);
+        expect(
+          find.textContaining('unavailable for this network'),
+          findsOneWidget,
+        );
       });
     }
 
@@ -386,13 +409,18 @@ void main() {
 
       expect(find.byKey(const Key('passkey-limits')), findsOneWidget);
       expect(find.textContaining("so it can't send or sign"), findsOneWidget);
-      expect(find.textContaining('needs a wallet with recovery words'), findsOneWidget);
+      expect(
+        find.textContaining('needs a wallet with recovery words'),
+        findsOneWidget,
+      );
       expect(find.textContaining('Signed in'), findsNothing);
       expect(find.textContaining('signed in'), findsNothing);
       expect(find.text('Send'), findsNothing);
     });
 
-    testWidgets('offers a wallet with recovery words for collecting', (tester) async {
+    testWidgets('offers a wallet with recovery words for collecting', (
+      tester,
+    ) async {
       await pump(tester);
       await tester.ensureVisible(
         find.byKey(const Key('passkey-add-phone-wallet')),
