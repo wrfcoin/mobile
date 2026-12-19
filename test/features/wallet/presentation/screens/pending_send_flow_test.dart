@@ -342,6 +342,12 @@ void main() {
           expect(confirmed(), findsNothing);
           expect(find.byIcon(Icons.check_circle_outline), findsNothing);
           expect(find.textContaining('block 4242'), findsOneWidget);
+          expect(find.byKey(const Key('tx-reference-link')), findsOneWidget);
+          expect(find.textContaining('check the block on'), findsOneWidget);
+          expect(
+            find.textContaining('${network.networkId}.wrfcoin.com'),
+            findsOneWidget,
+          );
           expect(find.textContaining(network.label), findsOneWidget);
           expect(find.byKey(const Key('pending-send-check-now')), findsNothing);
 

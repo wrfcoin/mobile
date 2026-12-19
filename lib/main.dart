@@ -42,6 +42,16 @@ Future<void> main() async {
       'FATAL: release build has no usable MAINNET_API_BASE_URL: $mainnetUrlProblem',
     );
   }
+  if (AppNetwork.distribution &&
+      mainnet != null &&
+      !AppNetwork.validReleasePins(
+        AppNetwork.mainnetGenesis,
+        AppNetwork.pressureWorker,
+      )) {
+    throw StateError(
+      'FATAL: invalid Mainnet block-one or pressure worker pin.',
+    );
+  }
   final networkProblem = networkProfileProblem(network);
   if (kReleaseMode && networkProblem != null) {
     throw StateError('FATAL: release build network settings: $networkProblem');

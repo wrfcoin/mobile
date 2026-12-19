@@ -163,6 +163,7 @@ class FakeStationBackend {
   String? challengeChainId;
   int? challengeExpiresIn;
   String? registerResponseStationId;
+  bool mainnetSubmit = false;
   String? prepareCommitId;
   String? prepareMessageHex;
   // Each overrides only that one echoed field, so the other cross-checks
@@ -367,8 +368,8 @@ class FakeStationBackend {
         'stationId': stationId,
         'commitId': prepareAuthorizationCommitId ?? commitId,
         'contributionType': 'contribution',
-        'chainId': '888',
-        'networkId': 'testnet',
+        'chainId': mainnetSubmit ? '111' : '888',
+        'networkId': mainnetSubmit ? 'mainnet' : 'testnet',
         'messageHex': prepareMessageHex,
       },
     });
@@ -385,8 +386,8 @@ class FakeStationBackend {
     }
     final commitId = _localCommitId(body, body['nonce'] as String);
     final message = commitAuthorizationMessage(
-      chainId: '888',
-      networkId: 'testnet',
+      chainId: mainnetSubmit ? '111' : '888',
+      networkId: mainnetSubmit ? 'mainnet' : 'testnet',
       stationId: body['stationId'] as String,
       commitId: commitId,
       contributionType: 'contribution',

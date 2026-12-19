@@ -70,6 +70,7 @@ class WalletRepositoryImpl implements WalletRepository {
     required String amountBaseUnits,
     required Ed25519TransferSigner signer,
     Future<void> Function(String nonce)? onBeforeSubmit,
+    TransferFeeQuote? reviewedFee,
   }) async {
     try {
       final result = await _dataSource.sendTransaction(
@@ -78,6 +79,7 @@ class WalletRepositoryImpl implements WalletRepository {
         amountBaseUnits: amountBaseUnits,
         signer: signer,
         onBeforeSubmit: onBeforeSubmit,
+        reviewedFee: reviewedFee,
       );
       return Right(result);
     } on DioException catch (e) {
@@ -174,6 +176,7 @@ class WalletRepositoryImpl implements WalletRepository {
     required String amountBaseUnits,
     required HybridPqAccount account,
     Future<void> Function(String nonce)? onBeforeSubmit,
+    TransferFeeQuote? reviewedFee,
   }) async {
     try {
       final result = await _dataSource.sendHybridPqTransaction(
@@ -182,6 +185,7 @@ class WalletRepositoryImpl implements WalletRepository {
         amountBaseUnits: amountBaseUnits,
         account: account,
         onBeforeSubmit: onBeforeSubmit,
+        reviewedFee: reviewedFee,
       );
       return Right(result);
     } on DioException catch (e) {

@@ -1,0 +1,48 @@
+{
+  "lane": "phone",
+  "commit": {
+    "commit_id": "d48f499c35ae91c6ca61cc7a2f1f91e8fbdf6b623fb4c168be24320d2894bc20",
+    "contribution_type": "contribution",
+    "station_id": "mob-82be5ddb64b8c5164e003feab2377048",
+    "timestamp": 1800259200,
+    "auth_pubkey": "0beef5a9e679e6a3e134fe27837bff32c7cb5f5d44ea09bcb0e542bad6a4c0cc",
+    "auth_signature": "dfd580dfac96ace7108f65ab9024e9ce6eb2ca64ab3d40adb03973204d4783358334ad9faf62b3bfd9c5f9bd356b20b64044e099f923ce5181471c6b39833509"
+  },
+  "reveal": {
+    "commit_id": "d48f499c35ae91c6ca61cc7a2f1f91e8fbdf6b623fb4c168be24320d2894bc20",
+    "station_id": "mob-82be5ddb64b8c5164e003feab2377048",
+    "nonce": "846cafb26d9fa5409135684d12c12f82",
+    "timestamp": 1800259200,
+    "data": {
+      "temperature_c": 0,
+      "humidity_pct": 0,
+      "pressure_hpa": 1008.28,
+      "wind_mps": 0,
+      "rainfall_mm": 0
+    },
+    "contribution_type": "contribution",
+    "compute_receipt": {
+      "task_id": "pressure-profile-v1",
+      "worker_id": "520afbaed34187f7d238119df9b81590fa0e49d506951df1283f8abcddf91e03",
+      "work_hash": "b94df0d0deed468cfde71b22c60e67d48741381c16986e497c674cf737847216",
+      "work_factor": 1000,
+      "completed_at": 1800259202,
+      "nonce": "d48f499c35ae91c6ca61cc7a2f1f91e8fbdf6b623fb4c168be24320d2894bc20",
+      "signature": "58b44864399218949ad8569fa51a7e227136ec6345f1fecd67eae4db18449d5d1bb3554c8820bb33e6f0b71741e1aec84d09a56db2f280b24eb8e261f369240c"
+    }
+  },
+  "raw_hpa": 1008.2767333984375,
+  "profile": {
+    "pressurePa": 100828,
+    "heightsM": [
+      100,
+      500,
+      1000
+    ],
+    "microPa": [
+      99639624575,
+      95024545650,
+      89555126314
+    ]
+  }
+}

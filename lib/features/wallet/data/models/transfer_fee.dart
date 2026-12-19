@@ -5,8 +5,7 @@ enum TransferFeeState {
   /// The network stated the fee. It may be zero.
   known,
 
-  /// The answer has no fee field. That is today's backend: core4 reports the
-  /// fee on `/network/info`, and the relay does not pass it on yet.
+  /// A legacy Testnet response has no fee field. Mainnet refuses this case.
   notReported,
 
   /// The read failed or its fee field can't be trusted. Send stops.
@@ -20,7 +19,90 @@ enum TransferFeeState {
 /// from|to|amount|nonce and the node declares and enforces the fee. This only
 /// decides what the user is shown and how much balance a send must leave.
 class TransferFeeQuote {
-  const TransferFeeQuote._(this.state, this.baseUnits, this.scheduled);
+  const TransferFeeQuote._(
+    this.state,
+    this.baseUnits,
+    this.scheduled, {
+    this.address,
+    this.nonce,
+    this.blockOne,
+    this.nextHeight,
+    this.spendable,
+  });
+
+  // Transient authenticated review. This is never persisted or sent to telemetry.
+  final String? address;
+  final String? nonce;
+  final String? blockOne;
+  final int? nextHeight;
+  final BigInt? spendable;
+
+  static String? _pin(Object? raw) {
+    if (raw is! String || !RegExp(r'^(?:0x)?[0-9a-fA-F]{64}$').hasMatch(raw)) {
+      return null;
+    }
+    final h = raw.substring(raw.length - 64).toLowerCase();
+    return RegExp(r'^0+$').hasMatch(h) ? null : h;
+  }
+
+  factory TransferFeeQuote.fromMainnetResponse(
+    Map<String, dynamic> response, {
+    required String owner,
+    required String expectedBlockOne,
+  }) {
+    final chain = response['chain'];
+    final nonce = response['nonce'];
+    final fee = response['transfer_fee'];
+    final balance = response['spendable_base_units'];
+    final pin = _pin(expectedBlockOne);
+    if (response['ok'] == false ||
+        response['success'] == false ||
+        pin == null ||
+        chain is! Map ||
+        chain['chainId'] != '111' ||
+        chain['networkId'] != 'mainnet' ||
+        _pin(chain['genesisHash']) != pin ||
+        !RegExp(r'^0x[a-f0-9]{40}$').hasMatch(owner) ||
+        response['address'] != owner ||
+        nonce is! String ||
+        !RegExp(r'^(0|[1-9][0-9]{0,19})$').hasMatch(nonce) ||
+        BigInt.parse(nonce) > BigInt.parse('18446744073709551615') ||
+        balance is! String ||
+        !RegExp(r'^(0|[1-9][0-9]{0,15})$').hasMatch(balance) ||
+        BigInt.parse(balance) > BigInt.from(2100000000000000) ||
+        fee is! Map ||
+        fee['feature'] != 'transfer_fee_burn' ||
+        fee['burned'] != true ||
+        fee['next_height'] is! int ||
+        (fee['next_height'] as int) < 2 ||
+        fee['active'] is! bool ||
+        fee['scheduled'] != fee['active'] ||
+        fee['sponsorable'] != fee['active'] ||
+        fee['base_units'] != (fee['active'] == true ? '5000' : '0')) {
+      return unknown;
+    }
+    return TransferFeeQuote._(
+      TransferFeeState.known,
+      BigInt.parse(fee['base_units'] as String),
+      false,
+      address: owner,
+      nonce: nonce,
+      blockOne: pin,
+      nextHeight: fee['next_height'] as int,
+      spendable: BigInt.parse(balance),
+    );
+  }
+
+  bool confirms(TransferFeeQuote reviewed) =>
+      isStated &&
+      reviewed.isStated &&
+      blockOne != null &&
+      blockOne == reviewed.blockOne &&
+      address == reviewed.address &&
+      nonce == reviewed.nonce &&
+      baseUnits == reviewed.baseUnits &&
+      spendable == reviewed.spendable &&
+      nextHeight! >= reviewed.nextHeight!;
 
   /// A fee in force now, or zero with [scheduled] when one starts later.
   factory TransferFeeQuote.known(BigInt baseUnits, {bool scheduled = false}) =>
@@ -55,7 +137,9 @@ class TransferFeeQuote {
     final units = BigInt.parse(raw);
     // An active fee of zero, or an inactive fee with a figure, contradicts
     // core4's contract, so neither is believed.
-    if (active != (units > BigInt.zero)) return unknown;
+    if ((active && !scheduled) || active != (units > BigInt.zero)) {
+      return unknown;
+    }
     return TransferFeeQuote.known(units, scheduled: scheduled && !active);
   }
 

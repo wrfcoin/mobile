@@ -13,6 +13,7 @@ import '../../../../core/constants/api_constants.dart';
 import '../../../../core/network/app_network.dart';
 import '../../../../services/crypto/collect_key_store.dart';
 import '../../../../services/crypto/commit_id.dart';
+import '../../../../services/crypto/pressure_profile.dart';
 import '../../../../services/crypto/signed_transfer.dart';
 import '../../../../services/crypto/station_signing.dart';
 import '../../../../services/storage/local_db.dart';
@@ -43,7 +44,8 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
 // Preserve the original Testnet metadata row on upgrade. The foreground
 // dashboard and the background sync worker use this same network selection.
 const _readingMetadata = 'sensor_readings';
-String get sensorReadingsSyncTableName => AppNetwork.scopedKey(_readingMetadata);
+String get sensorReadingsSyncTableName =>
+    AppNetwork.scopedKey(_readingMetadata);
 
 Future<void> clearReadingMetadata(CollectorLocalStore store) async {
   // Consent applies to the device, including the network not in use.
@@ -238,6 +240,8 @@ class CollectorRepository {
     String? lastSubmissionId;
     String? lastCommitId;
     String? lastSubmissionStatus;
+    PressureWorkReceipt? lastWorkReceipt;
+    final network = AppNetwork.active;
     SubmitFailure? failure;
     SubmitRefusal? refusal;
     final authenticated = await apiClient.ensureWalletSession();
@@ -251,6 +255,11 @@ class CollectorRepository {
     }
 
     for (final r in readings) {
+      if (AppNetwork.active != network) {
+        lastErrorMessage =
+            'Network changed. Check the original network before retrying.';
+        break;
+      }
       if (isReadingFresh != null && !isReadingFresh(r)) {
         expiredCount++;
         continue;
@@ -267,6 +276,11 @@ class CollectorRepository {
           .toString()
           .substring(0, 32);
       final pressure = quantizeWeatherMeasurement(r.pressureHpa);
+      if (network.isMainnet &&
+          (!pressure.isFinite || pressure < 300 || pressure > 1200)) {
+        lastErrorMessage = 'PRESSURE_FIELD_MISSING: Mainnet requires a valid barometer reading.';
+        continue;
+      }
       final body = <String, dynamic>{
         // Backend applyDataTypeValue() only recognizes 'pressure' / 'pressure_hpa'
         // and expects `value` to be a scalar number. Sending 'barometric_pressure'
@@ -310,6 +324,10 @@ class CollectorRepository {
           stationId: stationId,
           timestampSeconds: timestampSeconds,
         );
+        if (AppNetwork.active != network) {
+          lastErrorMessage = 'Network changed before signing.';
+          break;
+        }
         final check = _checkPrepared(
           prepared.data,
           stationId: stationId,
@@ -333,6 +351,10 @@ class CollectorRepository {
           expiredCount++;
           continue;
         }
+        if (AppNetwork.active != network) {
+          lastErrorMessage = 'Network changed before submission.';
+          break;
+        }
         final response = await apiClient.dio.post(
           ApiConstants.oracleSubmitData,
           data: <String, dynamic>{
@@ -346,10 +368,33 @@ class CollectorRepository {
           final payload = Map<String, dynamic>.from(
             response.data as Map<dynamic, dynamic>,
           );
+          if (AppNetwork.active != network) {
+            lastErrorMessage =
+                'Network changed. Check the original network before retrying.';
+            break;
+          }
+          if (network.isMainnet) {
+            final work = await PressureWorkReceipt.verify(
+              response: payload,
+              commitId: localCommitId,
+              pressureHpa: pressure,
+            );
+            if (AppNetwork.active != network) {
+              lastErrorMessage = 'Network changed while checking the receipt.';
+              break;
+            }
+            if (work == null) {
+              lastErrorMessage = 'The pressure receipt could not be verified. Keep this reading queued.';
+              continue;
+            }
+            lastWorkReceipt = work;
+          }
           acceptedIds.add(r.id);
           lastSubmissionId = _asString(payload['submissionId']);
           lastCommitId = localCommitId;
-          lastSubmissionStatus = _asString(payload['status']);
+          lastSubmissionStatus = network.isMainnet
+              ? 'Pressure receipt verified. Awaiting chain confirmation.'
+              : _asString(payload['status']);
           // The response's rewardAmount is the wallet's lifetime earned total
           // in base units, not this reading's reward. Earnings are read from
           // the public balance (`earned`), never summed from submit answers.
@@ -358,6 +403,10 @@ class CollectorRepository {
         lastErrorMessage = error.toString();
         final classified = SubmitFailure.fromError(error);
         if (classified?.isAlreadySubmitted ?? false) {
+          if (network.isMainnet) {
+            lastErrorMessage = 'Waiting for the original pressure receipt. This reading remains queued.';
+            continue;
+          }
           // The backend confirms this commit was already admitted. Retire
           // only this reading; no new acceptance or reward is claimed.
           alreadySubmittedIds.add(r.id);
@@ -376,14 +425,17 @@ class CollectorRepository {
     final completedIds = [...acceptedIds, ...alreadySubmittedIds];
     if (completedIds.isNotEmpty) {
       await db.markReadingsSynced(completedIds);
-      await db.upsertSyncMetadata(
-        syncTableName: sensorReadingsSyncTableName,
-        pendingCount: await db.getPendingSyncCount(),
-        lastSyncAt: DateTime.now(),
-        lastSyncError: completedIds.length == readings.length
-            ? null
-            : lastErrorMessage,
-      );
+      final pending = await db.getPendingSyncCount();
+      if (AppNetwork.active == network) {
+        await db.upsertSyncMetadata(
+          syncTableName: AppNetwork.scopedKey(_readingMetadata, network),
+          pendingCount: pending,
+          lastSyncAt: DateTime.now(),
+          lastSyncError: completedIds.length == readings.length
+              ? null
+              : lastErrorMessage,
+        );
+      }
     }
 
     return BatchSubmissionResult(
@@ -393,6 +445,7 @@ class CollectorRepository {
       lastSubmissionId: lastSubmissionId,
       lastCommitId: lastCommitId,
       lastSubmissionStatus: lastSubmissionStatus,
+      lastWorkReceipt: lastWorkReceipt,
       failure: failure,
       refusal: refusal,
       expiredCount: expiredCount,
@@ -418,6 +471,12 @@ class CollectorRepository {
       return SubmitRefusal.authorizationMismatch;
     }
     final authorization = data['authorization'];
+    if (AppNetwork.active.isMainnet &&
+        (authorization is! Map ||
+            authorization['chainId'] != '111' ||
+            authorization['networkId'] != 'mainnet')) {
+      return SubmitRefusal.authorizationMismatch;
+    }
     if (authorization is Map) {
       if (authorization['contributionType'] != collectContributionType ||
           authorization['stationId'] != stationId ||
@@ -497,6 +556,9 @@ class BatchSubmissionResult {
   final String? lastCommitId;
   final String? lastSubmissionStatus;
 
+  /// An independently reproduced signed computation, separate from payment.
+  final PressureWorkReceipt? lastWorkReceipt;
+
   /// Set when the batch was stopped by a terminal 4xx,429 or upstream502.
   final SubmitFailure? failure;
 
@@ -512,6 +574,7 @@ class BatchSubmissionResult {
     this.lastSubmissionId,
     this.lastCommitId,
     this.lastSubmissionStatus,
+    this.lastWorkReceipt,
     this.failure,
     this.refusal,
   });

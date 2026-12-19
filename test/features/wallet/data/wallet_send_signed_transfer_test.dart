@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/core/utils/wrf_units.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/datasources/wallet_remote_datasource.dart';
 import 'package:wrfcoin_mobile/features/wallet/data/models/transfer_fee.dart';
@@ -24,6 +25,7 @@ List<int> _unhex(String hex) => <int>[
 class _Recorder {
   final List<RequestOptions> requests = <RequestOptions>[];
   Object nonceResponse = const <String, dynamic>{'nonce': '5'};
+  Object? afterSigning;
   int nonceStatus = 200;
 
   Dio dio() {
@@ -48,7 +50,12 @@ class _Recorder {
               return;
             }
             handler.resolve(
-              Response(requestOptions: options, data: nonceResponse),
+              Response(
+                requestOptions: options,
+                data: requests.length == 3
+                    ? afterSigning ?? nonceResponse
+                    : nonceResponse,
+              ),
             );
             return;
           }
@@ -247,6 +254,302 @@ void main() {
         WalletRemoteDataSource(recorder.dio()).getTransferFee(from),
         throwsA(isA<DioException>()),
       );
+    });
+  });
+
+  group('Mainnet review binding', () {
+    const testnet = NetworkProfile(
+      network: WrfNetwork.testnet,
+      chainId: '888',
+      apiBaseUrl: 'https://test.example.org/api',
+    );
+    const main = NetworkProfile(
+      network: WrfNetwork.mainnet,
+      chainId: '111',
+      apiBaseUrl: 'https://main.example.org/api',
+    );
+    setUp(() {
+      AppNetwork.debugOverride(
+        const NetworkCatalog(
+          testnet: testnet,
+          mainnet: main,
+          defaultNetwork: WrfNetwork.mainnet,
+        ),
+      );
+    });
+    tearDown(AppNetwork.debugReset);
+
+    test('uses both unmodified compiled quotes with spendable separate from earnings', () async {
+      final records = jsonDecode(
+        File('test/fixtures/native-transfer-review.json').readAsStringSync(),
+      ) as List;
+      expect(records.length, 2);
+      for (final item in records) {
+        final view = item['nonceView'] as Map<String, dynamic>;
+        final who = view['address'] as String;
+        final rec = _Recorder()..nonceResponse = view;
+        final source = WalletRemoteDataSource(
+          rec.dio(),
+          mainnetGenesisHash: '1e' * 32,
+        );
+        final quote = await source.getTransferFee(
+          '0x${who.substring(2).toUpperCase()}',
+        );
+        expect(quote.spendable, BigInt.from(800000000));
+        expect(quote.spendable.toString(), item['accountView']['balance']);
+        expect(
+          quote.spendable.toString(),
+          isNot(item['accountView']['earned_balance_total']),
+        );
+        expect(quote.nonce, '5');
+        expect(quote.nextHeight, 7101);
+        expect(quote.baseUnits.toString(), view['transfer_fee']['base_units']);
+        // This field describes an inactive fee scheduled for the future.
+        // A currently active fee is represented by the explicit base units.
+        expect(quote.scheduled, isFalse);
+        (view['transfer_fee'] as Map).remove('sponsorable');
+        expect(
+          (await source.getTransferFee(who)).state,
+          TransferFeeState.unknown,
+        );
+      }
+    });
+    final pin = 'ba' * 32;
+    Map<String, dynamic> quote({bool fees = true}) => {
+      'chain': {'chainId': '111', 'networkId': 'mainnet', 'genesisHash': pin},
+      'address': from,
+      'nonce': '5',
+      'spendable_base_units': '6000',
+      'transfer_fee': {
+        'feature': 'transfer_fee_burn',
+        'active': fees,
+        'scheduled': fees,
+        'sponsorable': fees,
+        'burned': true,
+        'base_units': fees ? '5000' : '0',
+        'next_height': 3,
+      },
+    };
+
+    test(
+      'a failed outer envelope never confirms a fee or an account nonce',
+      () async {
+        final rec = _Recorder()..nonceResponse = {'ok': false, 'data': quote()};
+        final source = WalletRemoteDataSource(
+          rec.dio(),
+          mainnetGenesisHash: pin,
+        );
+        await expectLater(source.getTransferFee(from), throwsStateError);
+        await expectLater(source.getAccountNonce(from), throwsStateError);
+      },
+    );
+
+    test('an unbound nonce cannot resolve Mainnet send status', () async {
+      final rec = _Recorder()..nonceResponse = quote();
+      final source = WalletRemoteDataSource(rec.dio(), mainnetGenesisHash: pin);
+      expect(await source.getAccountNonce(from), '5');
+      rec.nonceResponse = {...quote(), 'address': to};
+      await expectLater(source.getAccountNonce(from), throwsStateError);
+    });
+
+    test(
+      'an inconsistent response after signing does not submit or mark pending',
+      () async {
+        final rec = _Recorder()
+          ..nonceResponse = quote()
+          ..afterSigning = quote(fees: false);
+        final source = WalletRemoteDataSource(
+          rec.dio(),
+          mainnetGenesisHash: pin,
+        );
+        final agreed = await source.getTransferFee(from);
+        var began = false;
+        await expectLater(
+          source.sendTransaction(
+            from: from,
+            to: to,
+            amountBaseUnits: '10',
+            signer: signer,
+            reviewedFee: agreed,
+            onBeforeSubmit: (_) async {
+              began = true;
+            },
+          ),
+          throwsStateError,
+        );
+        expect(began, isFalse);
+        expect(rec.requests.map((r) => r.method), ['GET', 'GET', 'GET']);
+      },
+    );
+
+    for (final fees in [false, true]) {
+      test(
+        'a bound quote in either approved scenario can be signed, fees=$fees',
+        () async {
+          final rec = _Recorder()..nonceResponse = quote(fees: fees);
+          final source = WalletRemoteDataSource(
+            rec.dio(),
+            mainnetGenesisHash: '0x$pin',
+          );
+          final reviewed = await source.getTransferFee(from);
+          expect(reviewed.reserveBaseUnits, BigInt.from(fees ? 5000 : 0));
+          expect(reviewed.spendable, BigInt.from(6000));
+          await source.sendTransaction(
+            from: from,
+            to: to,
+            amountBaseUnits: '1000',
+            signer: signer,
+            reviewedFee: reviewed,
+          );
+          expect(rec.requests.map((r) => r.method), [
+            'GET',
+            'GET',
+            'GET',
+            'POST',
+          ]);
+          final body = rec.requests.last.data as Map;
+          expect(body['nonce'].toString(), '5');
+          for (final field in [
+            'transfer_fee',
+            'fee',
+            'chain',
+            'spendable_base_units',
+            'blockOne',
+          ]) {
+            expect(body.containsKey(field), isFalse);
+          }
+        },
+      );
+    }
+
+    test(
+      'rejects changes after confirmation without leaving a pending post',
+      () async {
+        final rec = _Recorder()..nonceResponse = quote();
+        final source = WalletRemoteDataSource(
+          rec.dio(),
+          mainnetGenesisHash: pin,
+        );
+        final reviewed = await source.getTransferFee(from);
+        final base = quote();
+        final chain = base['chain'] as Map;
+        final fee = base['transfer_fee'] as Map;
+        for (final bad in [
+          {
+            'chain': {...chain, 'chainId': 111},
+          },
+          {
+            'chain': {...chain, 'chainId': '888'},
+          },
+          {
+            'chain': {...chain, 'networkId': 'testnet'},
+          },
+          {
+            'chain': {...chain, 'genesisHash': 'aa' * 32},
+          },
+          {'transfer_fee': null},
+          {
+            'transfer_fee': {...fee, 'scheduled': false},
+          },
+          {
+            'transfer_fee': {...fee, 'sponsorable': false},
+          },
+          {
+            'transfer_fee': {...fee, 'next_height': 2},
+          },
+          {
+            'transfer_fee': {...fee, 'base_units': '1'},
+          },
+          {
+            'transfer_fee': {...fee, 'burned': false},
+          },
+          {'address': to},
+          {'nonce': '6'},
+          {'nonce': 5},
+          {'spendable_base_units': '7777'},
+          {'spendable_base_units': '5999'},
+          {'spendable_base_units': 6000},
+          quote(fees: false),
+        ]) {
+          rec.nonceResponse = {...base, ...bad};
+          var pending = false;
+          await expectLater(
+            source.sendTransaction(
+              from: from,
+              to: to,
+              amountBaseUnits: '1000',
+              signer: signer,
+              reviewedFee: reviewed,
+              onBeforeSubmit: (_) async {
+                pending = true;
+              },
+            ),
+            throwsStateError,
+          );
+          expect(pending, isFalse);
+        }
+        expect(rec.requests.where((r) => r.method == 'POST'), isEmpty);
+      },
+    );
+
+    test('a quote never crosses into Testnet or another account', () async {
+      final rec = _Recorder()..nonceResponse = quote();
+      final source = WalletRemoteDataSource(rec.dio(), mainnetGenesisHash: pin);
+      final reviewed = await source.getTransferFee(from);
+      expect((await source.getTransferFee(to)).state, TransferFeeState.unknown);
+      AppNetwork.debugReset();
+      await expectLater(
+        source.sendTransaction(
+          from: from,
+          to: to,
+          amountBaseUnits: '10',
+          signer: signer,
+          reviewedFee: reviewed,
+        ),
+        throwsStateError,
+      );
+      expect(rec.requests.where((r) => r.method == 'POST'), isEmpty);
+    });
+
+    test('Mainnet accepts only the assigned chain id', () {
+      for (final id in ['112', '1', '111.0', 'wrfcoin-main']) {
+        expect(
+          networkProfileProblem(
+            NetworkProfile(
+              network: WrfNetwork.mainnet,
+              chainId: id,
+              apiBaseUrl: main.apiBaseUrl,
+            ),
+          ),
+          isNotNull,
+        );
+      }
+    });
+
+    test(
+      'a nonce without a stated and verified release fee has no zero reserve',
+      () async {
+        final recorder = _Recorder();
+        final result = await WalletRemoteDataSource(recorder.dio())
+            .getTransferFee(from);
+        expect(result.state, TransferFeeState.unknown);
+        expect(result.reserveBaseUnits, isNull);
+      },
+    );
+
+    test('missing Mainnet review cannot be posted', () async {
+      final recorder = _Recorder();
+      final source = WalletRemoteDataSource(recorder.dio());
+      await expectLater(
+        source.sendTransaction(
+          from: from,
+          to: to,
+          amountBaseUnits: '1',
+          signer: signer,
+        ),
+        throwsStateError,
+      );
+      expect(recorder.requests.where((r) => r.method == 'POST'), isEmpty);
     });
   });
 

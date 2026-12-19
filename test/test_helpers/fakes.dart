@@ -232,6 +232,7 @@ class FakeWalletRepository implements WalletRepository {
     required String amountBaseUnits,
     required Ed25519TransferSigner signer,
     Future<void> Function(String nonce)? onBeforeSubmit,
+    TransferFeeQuote? reviewedFee,
   }) async {
     sendCalls++;
     sentAmountBaseUnits.add(amountBaseUnits);
@@ -289,6 +290,7 @@ class FakeWalletRepository implements WalletRepository {
     required String amountBaseUnits,
     required HybridPqAccount account,
     Future<void> Function(String nonce)? onBeforeSubmit,
+    TransferFeeQuote? reviewedFee,
   }) async {
     hybridSendCalls++;
     lastHybridSendSuite = account.suite;

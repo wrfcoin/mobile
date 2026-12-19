@@ -25,12 +25,30 @@ const _both = NetworkCatalog(
   defaultNetwork: WrfNetwork.testnet,
 );
 
-const _seed = '73457601ecc77e7b2f815efecba192aa0d1f9add743fdfbb9283cb5da3f20883';
+const _seed =
+    '73457601ecc77e7b2f815efecba192aa0d1f9add743fdfbb9283cb5da3f20883';
 
 void main() {
   tearDown(AppNetwork.debugReset);
 
   group('which network runs', () {
+    test('both public release pins must be distinct canonical values', () {
+      final one = '1e' * 32, worker = 'ab' * 32;
+      expect(AppNetwork.validReleasePins(one, worker), isTrue);
+      for (final invalid in [
+        '',
+        '00' * 32,
+        '0x$one',
+        'e' * 63,
+        'e' * 65,
+        'EE' * 32,
+        worker,
+      ]) {
+        expect(AppNetwork.validReleasePins(invalid, worker), isFalse);
+        expect(AppNetwork.validReleasePins(worker, invalid), isFalse);
+      }
+    });
+
     test('the default mainnet chain is 111', () {
       expect(AppNetwork.mainnetChainId, '111');
     });
@@ -117,53 +135,75 @@ void main() {
   });
 
   group('the saved choice', () {
-    test('load reads it; saveChoice writes it; an unavailable network is refused', () async {
-      SharedPreferences.setMockInitialValues({NetworkPreferences.prefsKey: 'mainnet'});
-      final prefs = await SharedPreferences.getInstance();
-      AppNetwork.debugOverride(_both);
-      expect((await NetworkPreferences.load(prefs: prefs)).network, WrfNetwork.mainnet);
+    test(
+      'load reads it; saveChoice writes it; an unavailable network is refused',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          NetworkPreferences.prefsKey: 'mainnet',
+        });
+        final prefs = await SharedPreferences.getInstance();
+        AppNetwork.debugOverride(_both);
+        expect(
+          (await NetworkPreferences.load(prefs: prefs)).network,
+          WrfNetwork.mainnet,
+        );
 
-      await NetworkPreferences.saveChoice(WrfNetwork.testnet, prefs: prefs);
-      expect(prefs.getString(NetworkPreferences.prefsKey), 'testnet');
+        await NetworkPreferences.saveChoice(WrfNetwork.testnet, prefs: prefs);
+        expect(prefs.getString(NetworkPreferences.prefsKey), 'testnet');
 
-      AppNetwork.debugOverride(
-        const NetworkCatalog(
-          testnet: _testnet,
-          mainnet: null,
-          defaultNetwork: WrfNetwork.testnet,
-        ),
-      );
-      await expectLater(
-        NetworkPreferences.saveChoice(WrfNetwork.mainnet, prefs: prefs),
-        throwsStateError,
-      );
-    });
+        AppNetwork.debugOverride(
+          const NetworkCatalog(
+            testnet: _testnet,
+            mainnet: null,
+            defaultNetwork: WrfNetwork.testnet,
+          ),
+        );
+        await expectLater(
+          NetworkPreferences.saveChoice(WrfNetwork.mainnet, prefs: prefs),
+          throwsStateError,
+        );
+      },
+    );
 
-    test('network-only state gets a mainnet key; testnet keeps the old key', () {
-      AppNetwork.debugOverride(_both, saved: 'mainnet');
-      expect(AppNetwork.scopedKey('mobile_station_registered_v2'),
-          'mobile_station_registered_v2@mainnet');
-      AppNetwork.debugOverride(_both, saved: 'testnet');
-      expect(AppNetwork.scopedKey('mobile_station_registered_v2'),
-          'mobile_station_registered_v2');
-    });
+    test(
+      'network-only state gets a mainnet key; testnet keeps the old key',
+      () {
+        AppNetwork.debugOverride(_both, saved: 'mainnet');
+        expect(
+          AppNetwork.scopedKey('mobile_station_registered_v2'),
+          'mobile_station_registered_v2@mainnet',
+        );
+        AppNetwork.debugOverride(_both, saved: 'testnet');
+        expect(
+          AppNetwork.scopedKey('mobile_station_registered_v2'),
+          'mobile_station_registered_v2',
+        );
+      },
+    );
   });
 
   group('everything follows the active network', () {
     test('signing domain and API base on mainnet', () {
       AppNetwork.debugOverride(_both, saved: 'mainnet');
-      expect(TransferSigningDomain.configured,
-          const TransferSigningDomain(chainId: '111', networkId: 'mainnet'));
+      expect(
+        TransferSigningDomain.configured,
+        const TransferSigningDomain(chainId: '111', networkId: 'mainnet'),
+      );
       expect(ApiConstants.effectiveBaseUrl, 'https://mainnet.example.org/api');
       expect(Ed25519LoginExpectation.configured().chainId, '111');
       expect(Ed25519LoginExpectation.configured().network, 'mainnet');
-      expect(Ed25519LoginExpectation.configured().origin, 'https://mainnet.example.org');
+      expect(
+        Ed25519LoginExpectation.configured().origin,
+        'https://mainnet.example.org',
+      );
     });
 
     test('signing domain and API base on testnet', () {
       AppNetwork.debugOverride(_both, saved: 'testnet');
-      expect(TransferSigningDomain.configured,
-          const TransferSigningDomain(chainId: '888', networkId: 'testnet'));
+      expect(
+        TransferSigningDomain.configured,
+        const TransferSigningDomain(chainId: '888', networkId: 'testnet'),
+      );
       expect(ApiConstants.effectiveBaseUrl, 'https://testnet.example.org/api');
     });
 
@@ -182,9 +222,13 @@ void main() {
       );
       final signature = Signature(
         _bytes(body['auth_signature']!),
-        publicKey: SimplePublicKey(_bytes(body['auth_pubkey']!), type: KeyPairType.ed25519),
+        publicKey: SimplePublicKey(
+          _bytes(body['auth_pubkey']!),
+          type: KeyPairType.ed25519,
+        ),
       );
-      Future<bool> verifies(String chainId, String networkId) => Ed25519().verify(
+      Future<bool> verifies(String chainId, String networkId) =>
+          Ed25519().verify(
             transparentTransferAuthorizationMessage(
               chainId: chainId,
               networkId: networkId,
@@ -204,43 +248,58 @@ void main() {
 
   group('login challenge names the network', () {
     String challenge(String purpose, String chain, String network) => [
-          ed25519WalletLoginDomain,
-          'mainnet.example.org wants you to sign in with your WRFCoin ed25519 account:',
-          '0x1212121212121212121212121212121212121212',
-          '',
-          purpose,
-          '',
-          'URI: https://mainnet.example.org',
-          'Version: 1',
-          'Scheme: ed25519',
-          'Chain ID: $chain',
-          'Network: $network',
-          'Nonce: ${'ab' * 32}',
-          'Issued At: 2027-01-01T18:00:00.000Z',
-          'Expiration Time: 2027-01-01T18:05:00.000Z',
-        ].join('\n');
+      ed25519WalletLoginDomain,
+      'mainnet.example.org wants you to sign in with your WRFCoin ed25519 account:',
+      '0x1212121212121212121212121212121212121212',
+      '',
+      purpose,
+      '',
+      'URI: https://mainnet.example.org',
+      'Version: 1',
+      'Scheme: ed25519',
+      'Chain ID: $chain',
+      'Network: $network',
+      'Nonce: ${'ab' * 32}',
+      'Issued At: 2027-01-01T18:00:00.000Z',
+      'Expiration Time: 2027-01-01T18:05:00.000Z',
+    ].join('\n');
     const expected = Ed25519LoginExpectation(
       origin: 'https://mainnet.example.org',
       chainId: '111',
       network: 'mainnet',
     );
     String? problem(String message) => ed25519LoginChallengeProblem(
-          message: message,
-          address: '0x1212121212121212121212121212121212121212',
-          nonce: 'ab' * 32,
-          expected: expected,
-          now: DateTime.utc(2027, 1, 1, 18, 1),
-        );
+      message: message,
+      address: '0x1212121212121212121212121212121212121212',
+      nonce: 'ab' * 32,
+      expected: expected,
+      now: DateTime.utc(2027, 1, 1, 18, 1),
+    );
 
     test('accepts the mainnet challenge for chain 111', () {
-      expect(problem(challenge('Sign in to WRFCoin Mainnet.', '111', 'mainnet')), isNull);
+      expect(
+        problem(challenge('Sign in to WRFCoin Mainnet.', '111', 'mainnet')),
+        isNull,
+      );
     });
 
-    test('refuses the testnet line, chain "1" and the testnet network on mainnet', () {
-      expect(problem(challenge('Sign in to WRFCoin Testnet.', '111', 'mainnet')), isNotNull);
-      expect(problem(challenge('Sign in to WRFCoin Mainnet.', '1', 'mainnet')), isNotNull);
-      expect(problem(challenge('Sign in to WRFCoin Mainnet.', '111', 'testnet')), isNotNull);
-    });
+    test(
+      'refuses the testnet line, chain "1" and the testnet network on mainnet',
+      () {
+        expect(
+          problem(challenge('Sign in to WRFCoin Testnet.', '111', 'mainnet')),
+          isNotNull,
+        );
+        expect(
+          problem(challenge('Sign in to WRFCoin Mainnet.', '1', 'mainnet')),
+          isNotNull,
+        );
+        expect(
+          problem(challenge('Sign in to WRFCoin Mainnet.', '111', 'testnet')),
+          isNotNull,
+        );
+      },
+    );
 
     test('testnet purpose line unchanged', () {
       expect(walletLoginPurpose('testnet'), 'Sign in to WRFCoin Testnet.');
@@ -249,5 +308,6 @@ void main() {
 }
 
 List<int> _bytes(String hex) => [
-      for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16),
-    ];
+  for (var i = 0; i < hex.length; i += 2)
+    int.parse(hex.substring(i, i + 2), radix: 16),
+];
