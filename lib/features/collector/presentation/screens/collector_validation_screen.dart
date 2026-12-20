@@ -103,6 +103,14 @@ class _CollectorValidationScreenState
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(collectorProvider);
+    ref.listen<CollectorState>(collectorProvider, (previous, next) {
+      if (previous == null) return;
+      if (previous.lastSyncAttemptAt != next.lastSyncAttemptAt ||
+          previous.syncedSubmissionCount != next.syncedSubmissionCount ||
+          previous.pendingSyncCount != next.pendingSyncCount) {
+        _refresh();
+      }
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -138,11 +146,11 @@ class _CollectorValidationScreenState
                     (
                       _formatDateTime(reading.timestamp),
                       [
-                        reading.source ?? 'from before sources',
+                        _readingSourceLabel(reading.source),
                         if (reading.locationSource != null)
                           '${reading.locationSource} location',
-                        reading.synced ? 'uploaded' : 'waiting',
-                      ].join(', '),
+                        reading.synced ? 'Uploaded' : 'Queued',
+                      ].join(' · '),
                     ),
                 ],
               ),
@@ -299,6 +307,14 @@ class _CollectorValidationScreenState
       ),
     );
   }
+
+  String _readingSourceLabel(String? source) => switch (source) {
+    'service' => 'Foreground service',
+    'app' => 'In app',
+    'manual' => 'Manual',
+    null => 'Legacy reading',
+    final other => other,
+  };
 
   String _formatDateTime(DateTime dt) {
     final month = dt.month.toString().padLeft(2, '0');

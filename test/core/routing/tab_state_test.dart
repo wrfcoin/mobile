@@ -294,7 +294,7 @@ void main() {
 
     weather.hold!.complete();
     await pumpFrames(tester);
-    expect(find.text('Updated 12:10'), findsOneWidget);
+    expect(find.text('Forecast updated 12:10'), findsOneWidget);
   });
 
   testWidgets('a failed refresh keeps the weather and says how old it is', (
@@ -343,13 +343,13 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester);
-    expect(find.text('Updated 12:00'), findsOneWidget);
+    expect(find.text('Forecast updated 12:00'), findsOneWidget);
 
     now = now.add(weatherStaleAfter);
     await tester.pump(const Duration(minutes: 1));
     await pumpFrames(tester);
     expect(weather.forecastCalls, 2);
-    expect(find.text('Updated 12:10'), findsOneWidget);
+    expect(find.text('Forecast updated 12:10'), findsOneWidget);
   });
 
   testWidgets('nothing is fetched for Weather while another tab shows', (
@@ -383,7 +383,7 @@ void main() {
     await tapTab(tester, 'Weather');
 
     expect(find.text('Your area'), findsNothing);
-    expect(find.text('Updated 12:00'), findsNothing);
+    expect(find.text('Forecast updated 12:00'), findsNothing);
     expect(weather.forecastCalls, 1, reason: 'no request without a location');
 
     resolver.location = CoarseLocation.round(45, -93);

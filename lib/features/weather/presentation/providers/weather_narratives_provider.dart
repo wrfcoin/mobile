@@ -556,7 +556,7 @@ class WeatherNarrativesNotifier extends Notifier<WeatherNarrativesState> {
         type: NarrativeType.digest,
         title: 'Weekly digest: $readingCount readings',
         description:
-            'This week your device persisted $readingCount pressure observations with an average of '
+            'This week your device recorded $readingCount pressure observations with an average of '
             '${avgPressure.toStringAsFixed(1)} hPa.',
         date: now,
         icon: Icons.summarize,

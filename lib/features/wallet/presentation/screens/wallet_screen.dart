@@ -57,41 +57,25 @@ class WalletScreen extends ConsumerWidget {
         ),
         actions: [
           if (flags.enableAnalyticsDashboard)
-            Semantics(
-              button: true,
-              label: 'Open analytics dashboard',
-              child: IconButton(
-                tooltip: 'Analytics',
-                icon: const Icon(Icons.insights_outlined),
-                onPressed: () => context.push('/wallet/analytics'),
-              ),
+            IconButton(
+              tooltip: 'Analytics',
+              icon: const Icon(Icons.insights_outlined),
+              onPressed: () => context.push('/wallet/analytics'),
             ),
-          Semantics(
-            button: true,
-            label: 'Open chain explorer',
-            child: IconButton(
-              tooltip: 'Chain',
-              icon: const Icon(Icons.link),
-              onPressed: () => context.push('/wallet/chain'),
-            ),
+          IconButton(
+            tooltip: 'Chain',
+            icon: const Icon(Icons.link),
+            onPressed: () => context.push('/wallet/chain'),
           ),
-          Semantics(
-            button: true,
-            label: 'Open contacts',
-            child: IconButton(
-              tooltip: 'Contacts',
-              icon: const Icon(Icons.contacts_outlined),
-              onPressed: () => context.push('/wallet/contacts'),
-            ),
+          IconButton(
+            tooltip: 'Contacts',
+            icon: const Icon(Icons.contacts_outlined),
+            onPressed: () => context.push('/wallet/contacts'),
           ),
-          Semantics(
-            button: true,
-            label: 'Open receive screen',
-            child: IconButton(
-              tooltip: 'Receive WRF',
-              icon: const Icon(Icons.qr_code_scanner),
-              onPressed: () => context.push('/wallet/receive'),
-            ),
+          IconButton(
+            tooltip: 'Receive WRF',
+            icon: const Icon(Icons.qr_code_scanner),
+            onPressed: () => context.push('/wallet/receive'),
           ),
           const SettingsGearButton(),
         ],

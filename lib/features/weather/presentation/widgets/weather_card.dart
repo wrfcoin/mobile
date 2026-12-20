@@ -143,7 +143,7 @@ class WeatherCard extends ConsumerWidget {
             const Divider(height: 24),
             _DataRow(
               icon: Icons.schedule,
-              label: 'Updated',
+              label: current == null ? 'Updated' : 'Observed',
               value: updatedAt == null
                   ? notAvailable
                   : AppFormatters.formatIsoTimestamp(

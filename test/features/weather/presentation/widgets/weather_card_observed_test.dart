@@ -101,9 +101,9 @@ void main() {
   });
 
   group('Updated row', () {
-    String updated(WidgetTester tester) {
+    String updated(WidgetTester tester, [String label = 'Observed']) {
       final row = find.ancestor(
-        of: find.text('Updated'),
+        of: find.text(label),
         matching: find.byType(Wrap),
       );
       return tester
@@ -111,7 +111,7 @@ void main() {
             find.descendant(of: row.first, matching: find.byType(Text)),
           )
           .map((t) => t.data ?? '')
-          .firstWhere((t) => t != 'Updated');
+          .firstWhere((t) => t != label);
     }
 
     testWidgets('observation present: its observedAt', (tester) async {
@@ -128,7 +128,7 @@ void main() {
 
     testWidgets('observation absent: the forecast timestamp', (tester) async {
       await pump(tester);
-      expect(updated(tester), contains('3:00'));
+      expect(updated(tester, 'Updated'), contains('3:00'));
     });
 
     testWidgets('observation without observedAt: Not available', (

@@ -105,32 +105,20 @@ class _ForecastDashboardState extends ConsumerState<ForecastDashboard> {
       appBar: AppBar(
         title: const Text('Weather'),
         actions: [
-          Semantics(
-            button: true,
-            label: 'Open weather map',
-            child: IconButton(
-              tooltip: 'Weather map',
-              icon: const Icon(Icons.map),
-              onPressed: () => context.push('/weather/map'),
-            ),
+          IconButton(
+            tooltip: 'Weather map',
+            icon: const Icon(Icons.map),
+            onPressed: () => context.push('/weather/map'),
           ),
-          Semantics(
-            button: true,
-            label: 'Open forecast check',
-            child: IconButton(
-              tooltip: 'Forecast check',
-              icon: const Icon(Icons.fact_check_outlined),
-              onPressed: () => context.push('/weather/forecast-check'),
-            ),
+          IconButton(
+            tooltip: 'Forecast check',
+            icon: const Icon(Icons.fact_check_outlined),
+            onPressed: () => context.push('/weather/forecast-check'),
           ),
-          Semantics(
-            button: true,
-            label: 'Open weather alerts',
-            child: IconButton(
-              tooltip: 'Weather alerts',
-              icon: const Icon(Icons.notifications),
-              onPressed: () => context.push('/weather/alerts'),
-            ),
+          IconButton(
+            tooltip: 'Weather alerts',
+            icon: const Icon(Icons.notifications),
+            onPressed: () => context.push('/weather/alerts'),
           ),
           const SettingsGearButton(),
         ],
@@ -409,7 +397,7 @@ class _FreshnessNote extends StatelessWidget {
     } else if (stale) {
       text = 'Last updated $time (${_formatAge(age)}).';
     } else {
-      text = 'Updated $time';
+      text = 'Forecast updated $time';
     }
     final warn = failed || stale;
     return Padding(

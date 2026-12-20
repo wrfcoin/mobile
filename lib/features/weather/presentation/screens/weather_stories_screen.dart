@@ -188,7 +188,7 @@ class WeatherStoriesScreen extends ConsumerWidget {
         text:
             '${narrative.title}\n\n${narrative.description}\n\n'
             'Source: ${provenance.source} '
-            '(${provenance.observationCount} persisted observations)',
+            '(${provenance.observationCount} recorded observations)',
       ),
     );
   }
