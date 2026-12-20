@@ -8,6 +8,7 @@ import '../../../../core/network/web_origin.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/public_read_widgets.dart';
 import '../../data/models/network_nodes_model.dart';
+import '../../domain/network_diagnosis.dart';
 import '../providers/network_nodes_provider.dart';
 
 const _unavailable = 'Unavailable';
@@ -124,6 +125,33 @@ class _Loaded extends StatelessWidget {
           title: 'Attesters',
           count: 'Rung 3',
           children: [_AttestersBody(attesters: nodes.attesters)],
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: ExpansionTile(
+            title: const Text('How to read node and sync states'),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            children: [
+              for (final item in syncExplainerItems)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '${item.label}: ',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          TextSpan(text: item.detail),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
         const SizedBox(height: 12),
         Text(
