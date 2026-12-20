@@ -30,27 +30,58 @@ class WalletRewardTotals extends StatelessWidget {
           'The node has not reported total earned.',
         ),
         const SizedBox(height: 8),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _amount(
-                'Weather paid',
-                weatherRewards,
+        if (weatherRewards == null && weatherRewardsPending == null)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Weather paid & pending',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: onDark ? Colors.white70 : null,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Not available',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: onDark ? Colors.white : null,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
                 weatherRewardsUnavailable ??
-                    'The node has not reported paid weather rewards.',
+                    'The node has not reported weather rewards.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: onDark ? Colors.white70 : null,
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _amount(
-                'Weather pending',
-                weatherRewardsPending,
-                'The node has not reported pending weather rewards.',
+            ],
+          )
+        else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _amount(
+                  'Weather paid',
+                  weatherRewards,
+                  weatherRewardsUnavailable ??
+                      'The node has not reported paid weather rewards.',
+                ),
               ),
-            ),
-          ],
-        ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _amount(
+                  'Weather pending',
+                  weatherRewardsPending,
+                  'The node has not reported pending weather rewards.',
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }

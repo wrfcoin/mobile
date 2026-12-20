@@ -71,14 +71,10 @@ class CollectorDashboard extends ConsumerWidget {
         title: const Text('Collect'),
         actions: [
           if (challengeCapability.available)
-            Semantics(
-              button: true,
-              label: 'Open friend challenges',
-              child: IconButton(
-                tooltip: 'Challenges',
-                icon: const Icon(Icons.groups_2_outlined),
-                onPressed: () => context.push('/collect/challenges'),
-              ),
+            IconButton(
+              tooltip: 'Open friend challenges',
+              icon: const Icon(Icons.groups_2_outlined),
+              onPressed: () => context.push('/collect/challenges'),
             ),
           const SettingsGearButton(),
         ],
@@ -505,7 +501,7 @@ class CollectorDashboard extends ConsumerWidget {
                   const SizedBox(height: 8),
                   Text(
                     walletAsync.asData?.value?.earnedBalanceTotal != null
-                        ? 'Total earned includes all reward sources.'
+                        ? 'Total earned credited to this wallet.'
                         : 'Reward totals unavailable until the backend returns them.',
                     style: const TextStyle(
                       color: AppColors.textSecondary,
@@ -538,7 +534,7 @@ class CollectorDashboard extends ConsumerWidget {
                     if (state.lastSyncAttemptAt != null)
                       _ReadingRow(
                         icon: Icons.schedule,
-                        label: 'Last Attempt',
+                        label: 'Last sync attempt',
                         value: _formatDateTime(state.lastSyncAttemptAt!),
                       ),
                   ],

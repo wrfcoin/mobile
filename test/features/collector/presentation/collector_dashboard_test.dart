@@ -424,7 +424,7 @@ void main() {
       );
       await tester.scrollUntilVisible(find.text('Rewards Breakdown'), 300);
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Not available'), findsNWidgets(3));
+      expect(find.text('Not available'), findsNWidgets(2));
       expect(find.text('0 WRF'), findsOneWidget);
     },
   );
@@ -531,7 +531,7 @@ void main() {
       expect(find.textContaining('settled'), findsNothing);
       expect(find.textContaining('100000000'), findsNothing);
       expect(
-        find.text('Total earned includes all reward sources.'),
+        find.text('Total earned credited to this wallet.'),
         findsOneWidget,
       );
     },
