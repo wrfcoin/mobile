@@ -58,17 +58,22 @@ class WalletScreen extends ConsumerWidget {
         actions: [
           if (flags.enableAnalyticsDashboard)
             IconButton(
-              tooltip: 'Open analytics dashboard',
+              tooltip: 'Analytics',
               icon: const Icon(Icons.insights_outlined),
               onPressed: () => context.push('/wallet/analytics'),
             ),
           IconButton(
-            tooltip: 'Open contacts',
+            tooltip: 'Chain',
+            icon: const Icon(Icons.link),
+            onPressed: () => context.push('/wallet/chain'),
+          ),
+          IconButton(
+            tooltip: 'Contacts',
             icon: const Icon(Icons.contacts_outlined),
             onPressed: () => context.push('/wallet/contacts'),
           ),
           IconButton(
-            tooltip: 'Open receive screen',
+            tooltip: 'Receive WRF',
             icon: const Icon(Icons.qr_code_scanner),
             onPressed: () => context.push('/wallet/receive'),
           ),

@@ -106,17 +106,17 @@ class _ForecastDashboardState extends ConsumerState<ForecastDashboard> {
         title: const Text('Weather'),
         actions: [
           IconButton(
-            tooltip: 'Open weather map',
+            tooltip: 'Weather map',
             icon: const Icon(Icons.map),
             onPressed: () => context.push('/weather/map'),
           ),
           IconButton(
-            tooltip: 'Open forecast check',
+            tooltip: 'Forecast check',
             icon: const Icon(Icons.fact_check_outlined),
             onPressed: () => context.push('/weather/forecast-check'),
           ),
           IconButton(
-            tooltip: 'Open weather alerts',
+            tooltip: 'Weather alerts',
             icon: const Icon(Icons.notifications),
             onPressed: () => context.push('/weather/alerts'),
           ),

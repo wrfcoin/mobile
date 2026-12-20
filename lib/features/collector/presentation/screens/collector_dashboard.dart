@@ -72,7 +72,7 @@ class CollectorDashboard extends ConsumerWidget {
         actions: [
           if (challengeCapability.available)
             IconButton(
-              tooltip: 'Open friend challenges',
+              tooltip: 'Challenges',
               icon: const Icon(Icons.groups_2_outlined),
               onPressed: () => context.push('/collect/challenges'),
             ),
