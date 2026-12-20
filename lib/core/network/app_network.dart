@@ -20,6 +20,25 @@ class NetworkProfile {
          'WRFCOIN_CHAIN_ID is required for release and profile builds',
        );
 
+  const NetworkProfile._buildMainnet({
+    required this.chainId,
+    required this.apiBaseUrl,
+    required String genesis,
+    required String worker,
+  }) : network = WrfNetwork.mainnet,
+       assert(
+         chainId == '111',
+         'A Mainnet build requires MAINNET_CHAIN_ID=111',
+       ),
+       assert(
+         !AppNetwork.distribution || genesis != '',
+         'Mainnet needs MAINNET_GENESIS_HASH',
+       ),
+       assert(
+         !AppNetwork.distribution || worker != '',
+         'Mainnet needs WRFCOIN_PRESSURE_WORKER_PUBKEY',
+       );
+
   final WrfNetwork network;
   final String chainId;
   final String apiBaseUrl;
@@ -59,6 +78,9 @@ String? networkProfileProblem(NetworkProfile profile) {
   final isTestChain = kTestnetChainIds.contains(chain);
   if (profile.isMainnet && isTestChain) {
     return 'chain $chain is a testnet chain, not mainnet';
+  }
+  if (profile.isMainnet && chain != '111') {
+    return 'Mainnet requires the exact chain id 111';
   }
   if (!profile.isMainnet && !isTestChain) {
     return 'chain $chain is not a testnet chain';
@@ -131,6 +153,20 @@ class NetworkCatalog {
 class AppNetwork {
   AppNetwork._();
 
+  static const distribution =
+      bool.fromEnvironment('dart.vm.product') ||
+      bool.fromEnvironment('dart.vm.profile');
+  static const mainnetGenesis = String.fromEnvironment('MAINNET_GENESIS_HASH');
+  static const pressureWorker = String.fromEnvironment(
+    'WRFCOIN_PRESSURE_WORKER_PUBKEY',
+  );
+
+  static bool validReleasePins(String genesis, String worker) {
+    final hex = RegExp(r'^[0-9a-f]{64}$');
+    return genesis != worker &&
+        [genesis, worker].every((v) => hex.hasMatch(v) && v != '0' * 64);
+  }
+
   static const String _testnetChainId = String.fromEnvironment(
     'WRFCOIN_CHAIN_ID',
     defaultValue:
@@ -162,10 +198,11 @@ class AppNetwork {
     ),
     mainnet: _mainnetApi == ''
         ? null
-        : NetworkProfile(
-            network: WrfNetwork.mainnet,
+        : NetworkProfile._buildMainnet(
             chainId: mainnetChainId,
             apiBaseUrl: _mainnetApi,
+            genesis: mainnetGenesis,
+            worker: pressureWorker,
           ),
     defaultNetwork: _defaultNetwork == 'mainnet'
         ? WrfNetwork.mainnet

@@ -28,6 +28,7 @@ abstract class WalletRepository {
 
     /// Runs with the signed nonce, right before the post.
     Future<void> Function(String nonce)? onBeforeSubmit,
+    TransferFeeQuote? reviewedFee,
   });
 
   /// Reads an account's post-quantum hybrid key status (`pq_hybrid_sig_v1`).
@@ -53,6 +54,7 @@ abstract class WalletRepository {
 
     /// Runs with the signed nonce, right before the post.
     Future<void> Function(String nonce)? onBeforeSubmit,
+    TransferFeeQuote? reviewedFee,
   });
 
   /// The account's nonce as committed on chain.

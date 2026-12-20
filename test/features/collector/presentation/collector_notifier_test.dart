@@ -2,6 +2,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/core/preferences/app_preferences.dart';
 import 'package:wrfcoin_mobile/core/feature_flags/feature_flags.dart';
 import 'package:wrfcoin_mobile/features/collector/data/models/sensor_reading_model.dart';
@@ -13,6 +14,7 @@ import 'package:wrfcoin_mobile/services/background/sync_worker.dart';
 import 'package:wrfcoin_mobile/services/observability/app_logger.dart';
 
 import '../../../test_helpers/fakes.dart';
+import '../../../test_helpers/pressure_receipt.dart';
 
 void main() {
   group('CollectorNotifier.syncPendingData', () {
@@ -56,6 +58,51 @@ void main() {
 
     tearDown(() {
       container.dispose();
+    });
+
+    test('verified result follows only its own Mainnet commitment', () async {
+      addTearDown(AppNetwork.debugReset);
+      AppNetwork.debugOverride(receiptNetworks, saved: 'mainnet');
+      final receipt = await verifiedExample();
+      syncWorker.nextResult = SyncRunResult(
+        acceptedCount: 1,
+        failedCount: 0,
+        pendingCount: 0,
+        lastCommitId: receipt.commitId,
+        lastWorkReceipt: receipt,
+        reason: SyncRunReason.success,
+      );
+      await notifier.syncPendingData();
+      expect(notifier.state.lastWorkReceipt?.workHash, receipt.workHash);
+      syncWorker.nextResult = const SyncRunResult(
+        acceptedCount: 0,
+        failedCount: 0,
+        pendingCount: 0,
+        reason: SyncRunReason.idle,
+      );
+      await notifier.syncPendingData();
+      expect(notifier.state.lastWorkReceipt?.workHash, receipt.workHash);
+      syncWorker.nextResult = SyncRunResult(
+        acceptedCount: 1,
+        failedCount: 0,
+        pendingCount: 0,
+        lastCommitId: '1' * 64,
+        lastWorkReceipt: receipt,
+        reason: SyncRunReason.success,
+      );
+      await notifier.syncPendingData();
+      expect(notifier.state.lastWorkReceipt, isNull);
+      AppNetwork.debugOverride(receiptNetworks, saved: 'testnet');
+      syncWorker.nextResult = SyncRunResult(
+        acceptedCount: 1,
+        failedCount: 0,
+        pendingCount: 0,
+        lastCommitId: receipt.commitId,
+        lastWorkReceipt: receipt,
+        reason: SyncRunReason.success,
+      );
+      await notifier.syncPendingData();
+      expect(notifier.state.lastWorkReceipt, isNull);
     });
 
     test('missing location explicitly asks permission to register', () async {

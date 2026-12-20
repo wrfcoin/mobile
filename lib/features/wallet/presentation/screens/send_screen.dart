@@ -615,18 +615,42 @@ class _SendScreenState extends ConsumerState<SendScreen> {
           ? null
           : _memoController.text.trim();
 
+      final reviewedFee = _fee;
+      if (reviewedFee.spendable != null &&
+          reviewedFee.spendable !=
+              _walletBalanceUnits(ref.read(walletProvider))) {
+        AppSnackbars.error(
+          context,
+          const ValidationFailure(
+            'Your balance changed. Refresh your wallet and review again.',
+          ),
+        );
+        return;
+      }
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (_) => SendConfirmationDialog(
           to: to,
           amountBaseUnits: amountBaseUnits,
-          fee: _fee,
+          fee: reviewedFee,
           sponsored: isSocial,
           contact: _contactFor(to),
           signingModeLabel: signingModeLabel,
         ),
       );
       if (confirmed != true || !mounted) return;
+      if (reviewedFee.blockOne != null &&
+          (reviewedFee != _fee ||
+              reviewedFee.spendable !=
+                  _walletBalanceUnits(ref.read(walletProvider)))) {
+        AppSnackbars.error(
+          context,
+          const ValidationFailure(
+            'Your wallet changed. Review the transfer again.',
+          ),
+        );
+        return;
+      }
       // Knowledge may have changed while the user reviewed the dialog; recheck
       // the exact confirmed destination before anything is submitted.
       if (await _blocked(keyManager, to)) return;
@@ -681,6 +705,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
         } else if (hybridAccount != null) {
           try {
             submissionResponse = await _submitTrackedHybrid(
+              reviewedFee: reviewedFee,
               from: from,
               to: to,
               amountBaseUnits: amountBaseUnits,
@@ -703,6 +728,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
           if (!userOpSubmitted) {
             submissionResponse = await _submitTracked(
+              reviewedFee: reviewedFee,
               from: from,
               to: to,
               amountBaseUnits: amountBaseUnits,
@@ -711,6 +737,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
           }
         } else {
           submissionResponse = await _submitTracked(
+            reviewedFee: reviewedFee,
             from: from,
             to: to,
             amountBaseUnits: amountBaseUnits,
@@ -799,6 +826,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
   /// Posts the transfer and keeps its status on the wallet page. The record is
   /// written before the post, so a lost answer or a killed app still leaves one.
   Future<Map<String, dynamic>> _submitTracked({
+    required TransferFeeQuote reviewedFee,
     required String from,
     required String to,
     required String amountBaseUnits,
@@ -814,6 +842,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
             to: to,
             amountBaseUnits: amountBaseUnits,
             signer: signer,
+            reviewedFee: reviewedFee,
             onBeforeSubmit: (nonce) async {
               await pending.begin(
                 from: from,
@@ -834,6 +863,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
 
   /// Hybrid PQ equivalent of [_submitTracked] for upgraded wallets.
   Future<Map<String, dynamic>> _submitTrackedHybrid({
+    required TransferFeeQuote reviewedFee,
     required String from,
     required String to,
     required String amountBaseUnits,
@@ -849,6 +879,7 @@ class _SendScreenState extends ConsumerState<SendScreen> {
             to: to,
             amountBaseUnits: amountBaseUnits,
             account: account,
+            reviewedFee: reviewedFee,
             onBeforeSubmit: (nonce) async {
               await pending.begin(
                 from: from,

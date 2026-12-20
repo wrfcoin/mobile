@@ -52,7 +52,25 @@ class _PqRecorder {
               Response(
                 requestOptions: options,
                 statusCode: 200,
-                data: const <String, dynamic>{'nonce': '3'},
+                data: <String, dynamic>{
+                  'address': options.path.split('/')[2],
+                  'nonce': '3',
+                  'spendable_base_units': '600000000',
+                  'chain': {
+                    'chainId': '111',
+                    'networkId': 'mainnet',
+                    'genesisHash': 'ba' * 32,
+                  },
+                  'transfer_fee': {
+                    'active': true,
+                    'scheduled': true,
+                    'sponsorable': true,
+                    'base_units': '5000',
+                    'burned': true,
+                    'feature': 'transfer_fee_burn',
+                    'next_height': 62205,
+                  },
+                },
               ),
             );
             return;
@@ -121,7 +139,10 @@ void main() {
         AppNetwork.debugOverride(signingNetworks, saved: network.name);
         final recorder = _PqRecorder();
         // Deliberately use the production constructor without a domain override.
-        final ds = WalletRemoteDataSource(recorder.dio());
+        final ds = WalletRemoteDataSource(
+          recorder.dio(),
+          mainnetGenesisHash: 'ba' * 32,
+        );
         for (final suite in HybridPqSuite.values) {
           final account = await HybridPqAccount.deriveFromMnemonic(
             mnemonic,
@@ -148,7 +169,9 @@ void main() {
               type: KeyPairType.ed25519,
             ),
           );
+          final quote = active.isMainnet ? await ds.getTransferFee(from) : null;
           await ds.sendHybridPqTransaction(
+            reviewedFee: quote,
             from: from,
             to: to,
             amountBaseUnits: '150000000',
@@ -244,81 +267,72 @@ void main() {
     );
   }
 
-  test(
-    'getTaggedKeyStatus and submitTaggedKeyUpgrade build a verifiable ML-DSA-65 upgrade',
-    () async {
-      final recorder = _PqRecorder();
-      final ds = WalletRemoteDataSource(
-        recorder.dio(),
-        signingDomain: domain,
+  test('getTaggedKeyStatus and submitTaggedKeyUpgrade build a verifiable ML-DSA-65 upgrade', () async {
+    final recorder = _PqRecorder();
+    final ds = WalletRemoteDataSource(recorder.dio(), signingDomain: domain);
+    final account = await HybridPqAccount.deriveFromMnemonic(mnemonic);
+
+    try {
+      final status = await ds.getTaggedKeyStatus(account.classicalAddress);
+      expect(status.featureActiveAtNextHeight, isTrue);
+      expect(status.upgraded, isFalse);
+      expect(status.activeSuite, isNull);
+
+      final res = await ds.submitTaggedKeyUpgrade(
+        address: account.classicalAddress,
+        account: account,
+        stationOwnerAcknowledged: true,
+        allowlistAcknowledged: true,
+        nodeBondAcknowledged: true,
       );
-      final account = await HybridPqAccount.deriveFromMnemonic(mnemonic);
+      expect(res['hash'], 'pq-upgrade-mobile-1');
 
-      try {
-        final status = await ds.getTaggedKeyStatus(account.classicalAddress);
-        expect(status.featureActiveAtNextHeight, isTrue);
-        expect(status.upgraded, isFalse);
-        expect(status.activeSuite, isNull);
+      final post = recorder.requests.last;
+      expect(post.path, '/wallet/tagged-key/upgrade');
+      final body = post.data as Map<String, Object>;
+      expect(body['account'], account.classicalAddress);
+      expect(body['nonce'], 0);
 
-        final res = await ds.submitTaggedKeyUpgrade(
+      final newPk = pqHexToBytes(body['new_public_key'] as String);
+      final newPopSig = pqHexToBytes(body['new_key_pop_signature'] as String);
+      final popMsg = upgradeNewPopMessage(
+        chainId: domain.chainId,
+        networkId: domain.networkId,
+        account: parseAddress20(account.classicalAddress),
+        nonce: BigInt.zero,
+        newTaggedPublicKey: newPk,
+      );
+      expect(
+        await verifyHybridTaggedSignature(
+          taggedPublicKey: newPk,
+          message: popMsg,
+          taggedSignature: newPopSig,
+        ),
+        isTrue,
+      );
+
+      // Fails closed when feature is inactive.
+      recorder.featureActive = false;
+      await expectLater(
+        ds.submitTaggedKeyUpgrade(
           address: account.classicalAddress,
           account: account,
           stationOwnerAcknowledged: true,
           allowlistAcknowledged: true,
           nodeBondAcknowledged: true,
-        );
-        expect(res['hash'], 'pq-upgrade-mobile-1');
-
-        final post = recorder.requests.last;
-        expect(post.path, '/wallet/tagged-key/upgrade');
-        final body = post.data as Map<String, Object>;
-        expect(body['account'], account.classicalAddress);
-        expect(body['nonce'], 0);
-
-        final newPk = pqHexToBytes(body['new_public_key'] as String);
-        final newPopSig = pqHexToBytes(body['new_key_pop_signature'] as String);
-        final popMsg = upgradeNewPopMessage(
-          chainId: domain.chainId,
-          networkId: domain.networkId,
-          account: parseAddress20(account.classicalAddress),
-          nonce: BigInt.zero,
-          newTaggedPublicKey: newPk,
-        );
-        expect(
-          await verifyHybridTaggedSignature(
-            taggedPublicKey: newPk,
-            message: popMsg,
-            taggedSignature: newPopSig,
-          ),
-          isTrue,
-        );
-
-        // Fails closed when feature is inactive.
-        recorder.featureActive = false;
-        await expectLater(
-          ds.submitTaggedKeyUpgrade(
-            address: account.classicalAddress,
-            account: account,
-            stationOwnerAcknowledged: true,
-            allowlistAcknowledged: true,
-            nodeBondAcknowledged: true,
-          ),
-          throwsStateError,
-        );
-      } finally {
-        account.destroy();
-      }
-    },
-  );
+        ),
+        throwsStateError,
+      );
+    } finally {
+      account.destroy();
+    }
+  });
 
   test(
     'submitTaggedKeyUpgrade refuses without the station-owner acknowledgement',
     () async {
       final recorder = _PqRecorder();
-      final ds = WalletRemoteDataSource(
-        recorder.dio(),
-        signingDomain: domain,
-      );
+      final ds = WalletRemoteDataSource(recorder.dio(), signingDomain: domain);
       final account = await HybridPqAccount.deriveFromMnemonic(mnemonic);
 
       try {
@@ -404,57 +418,51 @@ void main() {
     expect(pqUpgradeStationOwnerTitle, 'You own a station — please wait');
   });
 
-  test(
-    'sendHybridPqTransaction fetches nonce and posts verifiable tagged_key_auth',
-    () async {
-      final recorder = _PqRecorder();
-      final ds = WalletRemoteDataSource(
-        recorder.dio(),
-        signingDomain: domain,
+  test('sendHybridPqTransaction fetches nonce and posts verifiable tagged_key_auth', () async {
+    final recorder = _PqRecorder();
+    final ds = WalletRemoteDataSource(recorder.dio(), signingDomain: domain);
+    final account = await HybridPqAccount.deriveFromMnemonic(mnemonic);
+
+    try {
+      final res = await ds.sendHybridPqTransaction(
+        from: account.classicalAddress,
+        to: to,
+        amountBaseUnits: '150000000',
+        account: account,
       );
-      final account = await HybridPqAccount.deriveFromMnemonic(mnemonic);
+      expect(res['hash'], 'pq-send-mobile-1');
+      expect(recorder.requests.map((r) => '${r.method} ${r.path}'), <String>[
+        'GET /wallet/${account.classicalAddress}/nonce',
+        'POST /wallet/send',
+      ]);
 
-      try {
-        final res = await ds.sendHybridPqTransaction(
-          from: account.classicalAddress,
-          to: to,
-          amountBaseUnits: '150000000',
-          account: account,
-        );
-        expect(res['hash'], 'pq-send-mobile-1');
-        expect(recorder.requests.map((r) => '${r.method} ${r.path}'), <String>[
-          'GET /wallet/${account.classicalAddress}/nonce',
-          'POST /wallet/send',
-        ]);
-
-        final body = recorder.requests.last.data as Map<String, Object>;
-        expect(body.containsKey('auth_pubkey'), isFalse);
-        final auth = body[taggedKeyAuthMember] as Map<String, String>;
-        final pk = pqHexToBytes(auth['public_key']!);
-        final sig = pqHexToBytes(auth['signature']!);
-        final inner = transparentTransferAuthorizationMessage(
-          chainId: domain.chainId,
-          networkId: domain.networkId,
-          from: account.classicalAddress,
-          to: to,
-          amountBaseUnits: 150000000,
-          nonce: 3,
-        );
-        final debit = taggedDebitMessage(
-          HybridPqSuite.hybridEd25519MlDsa65,
-          inner,
-        );
-        expect(
-          await verifyHybridTaggedSignature(
-            taggedPublicKey: pk,
-            message: debit,
-            taggedSignature: sig,
-          ),
-          isTrue,
-        );
-      } finally {
-        account.destroy();
-      }
-    },
-  );
+      final body = recorder.requests.last.data as Map<String, Object>;
+      expect(body.containsKey('auth_pubkey'), isFalse);
+      final auth = body[taggedKeyAuthMember] as Map<String, String>;
+      final pk = pqHexToBytes(auth['public_key']!);
+      final sig = pqHexToBytes(auth['signature']!);
+      final inner = transparentTransferAuthorizationMessage(
+        chainId: domain.chainId,
+        networkId: domain.networkId,
+        from: account.classicalAddress,
+        to: to,
+        amountBaseUnits: 150000000,
+        nonce: 3,
+      );
+      final debit = taggedDebitMessage(
+        HybridPqSuite.hybridEd25519MlDsa65,
+        inner,
+      );
+      expect(
+        await verifyHybridTaggedSignature(
+          taggedPublicKey: pk,
+          message: debit,
+          taggedSignature: sig,
+        ),
+        isTrue,
+      );
+    } finally {
+      account.destroy();
+    }
+  });
 }

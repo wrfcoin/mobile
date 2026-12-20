@@ -10,6 +10,7 @@ import '../../services/api/api_client.dart';
 import '../../services/auth/biometric_service.dart';
 import '../../services/crypto/collect_key_store.dart';
 import '../../services/crypto/key_manager.dart';
+import '../../services/crypto/pressure_profile.dart';
 import '../../services/crypto/station_signing.dart';
 import '../../services/crypto/wallet_secure_storage.dart';
 import '../../services/location/location_service.dart';
@@ -364,6 +365,7 @@ class SyncWorker {
       var failures = 0;
       String? lastSubmissionId;
       String? lastCommitId;
+      PressureWorkReceipt? lastWorkReceipt;
       String? lastSubmissionStatus;
       var reason = SyncRunReason.success;
       int? rejectedStatus;
@@ -619,7 +621,12 @@ class SyncWorker {
         acceptedCount += result.acceptedCount;
         failedCount += result.failedCount;
         lastSubmissionId = result.lastSubmissionId ?? lastSubmissionId;
-        lastCommitId = result.lastCommitId ?? lastCommitId;
+        if (result.lastCommitId != null) {
+          lastCommitId = result.lastCommitId;
+          lastWorkReceipt = result.lastWorkReceipt?.commitId == lastCommitId
+              ? result.lastWorkReceipt
+              : null;
+        }
         lastSubmissionStatus =
             result.lastSubmissionStatus ?? lastSubmissionStatus;
 
@@ -724,6 +731,7 @@ class SyncWorker {
             : reason,
         lastSubmissionId: lastSubmissionId,
         lastCommitId: lastCommitId,
+        lastWorkReceipt: lastWorkReceipt,
         lastSubmissionStatus: lastSubmissionStatus,
         rejectedStatus: rejectedStatus,
         rejectedCode: rejectedCode,
@@ -800,6 +808,7 @@ class SyncWorker {
     required SyncRunReason reason,
     String? lastSubmissionId,
     String? lastCommitId,
+    PressureWorkReceipt? lastWorkReceipt,
     String? lastSubmissionStatus,
     int? rejectedStatus,
     String? rejectedCode,
@@ -818,6 +827,7 @@ class SyncWorker {
       reason: reason,
       lastSubmissionId: lastSubmissionId,
       lastCommitId: lastCommitId,
+      lastWorkReceipt: lastWorkReceipt,
       lastSubmissionStatus: lastSubmissionStatus,
       rejectedStatus: rejectedStatus,
       rejectedCode: rejectedCode,
@@ -877,6 +887,7 @@ class SyncRunResult {
   final SyncRunReason reason;
   final String? lastSubmissionId;
   final String? lastCommitId;
+  final PressureWorkReceipt? lastWorkReceipt;
   final String? lastSubmissionStatus;
 
   /// HTTP status when [reason] is [SyncRunReason.rejected].
@@ -901,6 +912,7 @@ class SyncRunResult {
     this.message,
     this.lastSubmissionId,
     this.lastCommitId,
+    this.lastWorkReceipt,
     this.lastSubmissionStatus,
     this.rejectedStatus,
     this.rejectedCode,

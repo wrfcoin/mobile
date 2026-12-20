@@ -39,8 +39,24 @@ for mode in release profile; do
     fi
     grep -q 'DEFAULT_NETWORK=mainnet needs MAINNET_API_BASE_URL' "$task_dir/build.log"
   done
-  dart compile kernel "${mode_args[@]}" -DDEFAULT_NETWORK=mainnet -DMAINNET_API_BASE_URL=https://mainnet.example.invalid/api "$task_dir/probe.dart" -o "$task_dir/probe.dill" > "$task_dir/build.log" 2>&1
+  dual=(-DDEFAULT_NETWORK=mainnet -DMAINNET_API_BASE_URL=https://mainnet.example.invalid/api)
+  pin="-DMAINNET_GENESIS_HASH=$(printf '1e%.0s' {1..32})"
+  worker="-DWRFCOIN_PRESSURE_WORKER_PUBKEY=$(printf 'ab%.0s' {1..32})"
+  for missing in MAINNET_GENESIS_HASH WRFCOIN_PRESSURE_WORKER_PUBKEY; do
+    keep="$pin"
+    if [[ $missing == MAINNET_GENESIS_HASH ]]; then keep="$worker"; fi
+    if dart compile kernel "${mode_args[@]}" "${dual[@]}" "$keep" "$task_dir/probe.dart" -o "$task_dir/probe.dill" > "$task_dir/build.log" 2>&1;then
+      echo "FAIL: $mode compiled without $missing";exit 1
+    fi
+    grep -q "Mainnet needs $missing" "$task_dir/build.log"
+  done
+  if dart compile kernel "${mode_args[@]}" "${dual[@]}" "$pin" "$worker" -DMAINNET_CHAIN_ID=112 "$task_dir/probe.dart" -o "$task_dir/probe.dill" > "$task_dir/build.log" 2>&1;then
+    echo "FAIL: $mode accepted a different Mainnet identity";exit 1
+  fi
+  grep -q "requires MAINNET_CHAIN_ID=111" "$task_dir/build.log"
+  dart compile kernel "${mode_args[@]}" "${dual[@]}" "$pin" "$worker" "$task_dir/probe.dart" -o "$task_dir/probe.dill" > "$task_dir/build.log" 2>&1
   [[ $(dart "$task_dir/probe.dill") == 111 ]]
 done
 echo 'PASS: DEFAULT_NETWORK=mainnet without MAINNET_API_BASE_URL rejected in release and profile'
 echo 'PASS: release/profile unset/blank rejected; explicit 777/888 preserved in both modes; debug default 888'
+echo 'PASS: native profile needs both independent pins and exactly 111'

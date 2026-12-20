@@ -13,6 +13,8 @@ import 'package:workmanager/workmanager.dart' show ExistingPeriodicWorkPolicy;
 
 import '../../../../core/feature_flags/feature_flags.dart';
 import '../../../../core/preferences/app_preferences.dart';
+import '../../../../core/network/app_network.dart';
+import '../../../../services/crypto/pressure_profile.dart';
 import '../../data/models/sensor_reading_model.dart';
 import '../../data/repositories/collector_repository_impl.dart';
 import '../../data/services/collection_runner.dart';
@@ -62,6 +64,8 @@ class CollectorState {
   final String? syncMessage;
   final String? lastSubmissionId;
   final String? lastCommitId;
+  /// Latest foreground receipt only. Excluded from storage, logs and widgets.
+  final PressureWorkReceipt? lastWorkReceipt;
   final String? lastSubmissionStatus;
 
   // What the Collect card reports, from what really happened.
@@ -89,6 +93,7 @@ class CollectorState {
     this.syncMessage,
     this.lastSubmissionId,
     this.lastCommitId,
+    this.lastWorkReceipt,
     this.lastSubmissionStatus,
     this.serviceSupported = false,
     this.serviceRunning = false,
@@ -115,6 +120,7 @@ class CollectorState {
     Object? syncMessage = _noChange,
     Object? lastSubmissionId = _noChange,
     Object? lastCommitId = _noChange,
+    Object? lastWorkReceipt = _noChange,
     Object? lastSubmissionStatus = _noChange,
     bool? serviceSupported,
     bool? serviceRunning,
@@ -151,6 +157,9 @@ class CollectorState {
       lastCommitId: identical(lastCommitId, _noChange)
           ? this.lastCommitId
           : lastCommitId as String?,
+      lastWorkReceipt: identical(lastWorkReceipt, _noChange)
+          ? this.lastWorkReceipt
+          : lastWorkReceipt as PressureWorkReceipt?,
       lastSubmissionStatus: identical(lastSubmissionStatus, _noChange)
           ? this.lastSubmissionStatus
           : lastSubmissionStatus as String?,
@@ -493,6 +502,7 @@ class CollectorNotifier extends Notifier<CollectorState> {
     if (kIsWeb) return;
     if (state.isSyncing) return;
 
+    final network = AppNetwork.active;
     state = state.copyWith(isSyncing: true, syncMessage: null);
     try {
       final result = fromResume
@@ -503,10 +513,16 @@ class CollectorNotifier extends Notifier<CollectorState> {
               includeIdempotencyKey: _enableConnectivityHardening,
             );
       await _refreshStaleReadingsCount();
+      if (AppNetwork.active != network) {
+        state = state.copyWith(isSyncing:false, lastWorkReceipt:null);
+        return;
+      }
       ref.invalidate(mobileStationStatusProvider);
       _signingRefused = result.reason == SyncRunReason.signingRefused;
       final syncedSubmissionCount =
           state.syncedSubmissionCount + result.acceptedCount;
+      final receipt = result.lastCommitId == null ? state.lastWorkReceipt : result.lastWorkReceipt;
+      final commit = result.lastCommitId ?? state.lastCommitId;
 
       state = state.copyWith(
         isSyncing: false,
@@ -516,7 +532,9 @@ class CollectorNotifier extends Notifier<CollectorState> {
         lastSyncAttemptAt: result.lastSyncAttemptAt,
         syncMessage: result.message,
         lastSubmissionId: result.lastSubmissionId,
-        lastCommitId: result.lastCommitId ?? state.lastCommitId,
+        lastCommitId: commit,
+        lastWorkReceipt: network.isMainnet && network.chainId == '111' &&
+            receipt != null && receipt.commitId == commit ? receipt : null,
         lastSubmissionStatus: result.lastSubmissionStatus,
       );
       _logger.info(

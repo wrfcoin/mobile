@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/auth/auth_handoff.dart';
 import '../../../../core/errors/failures.dart';
 import '../../data/models/wallet_model.dart';
+import '../../data/models/transfer_fee.dart';
 import '../../data/repositories/wallet_repository_impl.dart';
 import '../../../../services/crypto/key_manager.dart';
 import '../../../../services/crypto/pq_hybrid.dart';
@@ -81,6 +82,7 @@ class WalletNotifier extends AsyncNotifier<WalletModel?> {
     required String amountBaseUnits,
     required Ed25519TransferSigner signer,
     Future<void> Function(String nonce)? onBeforeSubmit,
+    TransferFeeQuote? reviewedFee,
   }) async {
     final repo = ref.read(walletRepositoryProvider);
     final result = await repo.sendTransaction(
@@ -89,6 +91,7 @@ class WalletNotifier extends AsyncNotifier<WalletModel?> {
       amountBaseUnits: amountBaseUnits,
       signer: signer,
       onBeforeSubmit: onBeforeSubmit,
+      reviewedFee: reviewedFee,
     );
 
     // Preserve the submission response. Refresh reads must not hide its
@@ -104,6 +107,7 @@ class WalletNotifier extends AsyncNotifier<WalletModel?> {
     required String amountBaseUnits,
     required HybridPqAccount account,
     Future<void> Function(String nonce)? onBeforeSubmit,
+    TransferFeeQuote? reviewedFee,
   }) async {
     final repo = ref.read(walletRepositoryProvider);
     final result = await repo.sendHybridPqTransaction(
@@ -112,6 +116,7 @@ class WalletNotifier extends AsyncNotifier<WalletModel?> {
       amountBaseUnits: amountBaseUnits,
       account: account,
       onBeforeSubmit: onBeforeSubmit,
+      reviewedFee: reviewedFee,
     );
     return result.fold((failure) => throw failure, (receipt) => receipt);
   }

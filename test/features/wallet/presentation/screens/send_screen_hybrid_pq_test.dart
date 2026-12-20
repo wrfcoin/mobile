@@ -180,7 +180,18 @@ class _Wire implements HttpClientAdapter {
     } else if (options.method == 'GET' && options.path.endsWith('/nonce')) {
       response = {
         'nonce': '3',
+        'address': options.path.split('/')[2],
+        'chain': {
+          'chainId': AppNetwork.active.chainId,
+          'networkId': AppNetwork.active.networkId,
+          'genesisHash': 'ba' * 32,
+        },
+        'spendable_base_units': '1000000000',
         'transfer_fee': {
+          'feature': 'transfer_fee_burn',
+          'burned': true,
+          'sponsorable': false,
+          'next_height': 100,
           'active': false,
           'scheduled': false,
           'base_units': '0',
@@ -230,7 +241,10 @@ class _LocalStore extends InMemoryKeyValueStorage {
 }
 
 WalletRepository _repository(_Wire wire) => WalletRepositoryImpl(
-  WalletRemoteDataSource(Dio()..httpClientAdapter = wire),
+  WalletRemoteDataSource(
+    Dio()..httpClientAdapter = wire,
+    mainnetGenesisHash: 'ba' * 32,
+  ),
 );
 
 Future<void> _readStatus(
@@ -513,7 +527,10 @@ void main() {
       AppNetwork.debugOverride(signingNetworks, saved: network.name);
       final wire = _Wire();
       final repo = WalletRepositoryImpl(
-        WalletRemoteDataSource(Dio()..httpClientAdapter = wire),
+        WalletRemoteDataSource(
+          Dio()..httpClientAdapter = wire,
+          mainnetGenesisHash: 'ba' * 32,
+        ),
       );
       await _pumpSendScreen(tester, repo, amount: '1.5');
       final golden = File('test/fixtures/ed25519-send-${network.name}.json')

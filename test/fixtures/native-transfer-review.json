@@ -1,0 +1,90 @@
+[
+  {
+    "nonceView": {
+      "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "nonce": "5",
+      "transfer_fee": {
+        "active": false,
+        "scheduled": false,
+        "base_units": "0",
+        "burned": true,
+        "sponsorable": false,
+        "feature": "transfer_fee_burn",
+        "next_height": 7101
+      },
+      "chain": {
+        "chainId": "111",
+        "networkId": "mainnet",
+        "genesisHash": "1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e"
+      },
+      "spendable_base_units": "800000000"
+    },
+    "accountView": {
+      "earned_balance_total": "1900000000",
+      "earnedBalanceTotal": "1900000000",
+      "weatherRewards": null,
+      "weatherRewardsPending": null,
+      "weatherRewardsUnavailable": "core4 did not report contribution_rewards for this address",
+      "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "balance": "800000000",
+      "transactions": null,
+      "nonce": "5",
+      "firstSeen": null,
+      "lastActive": null,
+      "balanceHistory": [],
+      "pendingTransactions": null,
+      "dataSubmissions": null,
+      "computationalTasks": null,
+      "reputationScore": null,
+      "chain": {
+        "chainId": "111",
+        "networkId": "mainnet",
+        "genesisHash": "1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e"
+      }
+    }
+  },
+  {
+    "nonceView": {
+      "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "nonce": "5",
+      "transfer_fee": {
+        "active": true,
+        "scheduled": true,
+        "base_units": "5000",
+        "burned": true,
+        "sponsorable": true,
+        "feature": "transfer_fee_burn",
+        "next_height": 7101
+      },
+      "chain": {
+        "chainId": "111",
+        "networkId": "mainnet",
+        "genesisHash": "1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e"
+      },
+      "spendable_base_units": "800000000"
+    },
+    "accountView": {
+      "earned_balance_total": "1900000000",
+      "earnedBalanceTotal": "1900000000",
+      "weatherRewards": null,
+      "weatherRewardsPending": null,
+      "weatherRewardsUnavailable": "core4 did not report contribution_rewards for this address",
+      "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "balance": "800000000",
+      "transactions": null,
+      "nonce": "5",
+      "firstSeen": null,
+      "lastActive": null,
+      "balanceHistory": [],
+      "pendingTransactions": null,
+      "dataSubmissions": null,
+      "computationalTasks": null,
+      "reputationScore": null,
+      "chain": {
+        "chainId": "111",
+        "networkId": "mainnet",
+        "genesisHash": "1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e"
+      }
+    }
+  }
+]
