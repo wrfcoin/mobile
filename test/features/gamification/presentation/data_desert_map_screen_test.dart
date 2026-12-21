@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'package:wrfcoin_mobile/core/theme/app_theme.dart';
 import 'package:wrfcoin_mobile/features/gamification/presentation/screens/data_desert_map_screen.dart';
 import 'package:wrfcoin_mobile/services/api/api_client.dart';
 import 'package:wrfcoin_mobile/services/location/location_service.dart';
@@ -308,10 +309,20 @@ void main() {
       expect(zone!.rewardMultiplier, 1.5);
     });
 
-    test('unknown type defaults to error color (treated as desert)', () {
-      final zone = CoverageZone.fromJson({'lat': 0.0, 'lng': 0.0, 'type': 'unknown'});
-      expect(zone, isNotNull);
-      expect(zone!.type, 'unknown');
+    test('a missing, blank or new type is unknown, not a data desert', () async {
+      for (final type in [null, '', 'unknown', 'something-new']) {
+        final zone = CoverageZone.fromJson({'lat': 1.0, 'lng': 2.0, 'type': ?type});
+        expect(zone!.type, 'unknown', reason: 'type=$type');
+        expect(zone.color, AppColors.textSecondary, reason: 'type=$type');
+      }
+    });
+
+    testWidgets('an unknown zone says so when tapped', (tester) async {
+      final zone = CoverageZone.fromJson({'lat': 1.0, 'lng': 2.0})!;
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: ZoneDetailSheet(zone: zone))));
+      expect(find.text('Coverage not reported'), findsOneWidget);
+      expect(find.textContaining('Data Desert'), findsNothing);
+      expect(find.text(kMultiplierUnavailable), findsOneWidget);
     });
   });
 }

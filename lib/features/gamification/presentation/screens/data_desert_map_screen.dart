@@ -279,7 +279,8 @@ class ZoneDetailSheet extends StatelessWidget {
   String _typeLabel(String type) => switch (type) {
         'desert' => 'Data Desert — few or no stations',
         'sparse' => 'Sparse Coverage — few stations',
-        _ => 'Good Coverage',
+        'covered' => 'Good Coverage',
+        _ => 'Coverage not reported',
       };
 }
 
@@ -441,11 +442,16 @@ class CoverageZone {
     final lng = (json['lng'] as num?)?.toDouble();
     if (lat == null || lng == null) return null;
 
-    final type = json['type']?.toString() ?? 'desert';
+    // A zone whose type is missing or new is unknown, not an empty area.
+    final reported = json['type']?.toString();
+    final type = const {'desert', 'sparse', 'covered'}.contains(reported)
+        ? reported!
+        : 'unknown';
     final color = switch (type) {
       'covered' => AppColors.success,
       'sparse' => AppColors.warning,
-      _ => AppColors.error,
+      'desert' => AppColors.error,
+      _ => AppColors.textSecondary,
     };
 
     return CoverageZone(
