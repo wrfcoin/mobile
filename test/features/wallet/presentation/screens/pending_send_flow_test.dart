@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +22,7 @@ import 'package:wrfcoin_mobile/services/crypto/wallet_secure_storage.dart';
 import 'package:wrfcoin_mobile/services/crypto/wallet_setup_service.dart';
 
 import '../../../../test_helpers/fakes.dart';
+import '../../../../test_helpers/screenshot_fonts.dart';
 import '../../../../test_helpers/signing_networks.dart';
 
 const _seedHex =
@@ -297,6 +300,76 @@ void main() {
       await send(tester);
       expect(find.text('Send status unknown'), findsOneWidget);
       expect(sendEnabled(tester), isFalse);
+    });
+
+    for (final failure in const <Failure>[
+      ServerFailure('Server error. Please try again later.'),
+      ServerFailure('Server error', statusCode: 503),
+      ServerFailure('Server took too long to respond.'),
+      ServerFailure('timeout', statusCode: 408),
+      NetworkFailure(
+        'Connection timed out. Check your internet and try again.',
+      ),
+    ]) {
+      testWidgets(
+        'no clear answer (${failure.message}, ${failure.statusCode}): the '
+        'pop-up says what the card says',
+        (tester) async {
+          repository.sendTransactionResult = Left(failure);
+          await pump(tester, const SendScreen());
+          await send(tester);
+          expect(find.text('Send status unknown'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(SnackBar),
+              matching: find.textContaining('Do not resend.'),
+            ),
+            findsOneWidget,
+          );
+          expect(find.textContaining('try again'), findsNothing);
+          expect(sendEnabled(tester), isFalse);
+        },
+      );
+    }
+
+    for (final (name, size) in [
+      ('phone-390', const Size(390, 844)),
+      ('desktop-1280', const Size(1280, 800)),
+    ]) {
+      testWidgets('send-no-answer $name', (tester) async {
+        await loadScreenshotFonts();
+        repository.sendTransactionResult = const Left(
+          ServerFailure('Server error. Please try again later.'),
+        );
+        await pump(tester, const SendScreen());
+        await send(tester);
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            '../../../../../docs/screens/pending_send/send-no-answer-$name.png',
+          ),
+        );
+      }, skip: Platform.environment['SCREENSHOT_FONT_DIR'] == null);
+    }
+
+    testWidgets('a failure before the post keeps its own message', (
+      tester,
+    ) async {
+      storage.pendingSend = saved(phase: PendingSendPhase.outcomeUnknown);
+      now = _start.add(pendingSendTimeLimit);
+      repository
+        ..failBeforeSubmit = true
+        ..sendTransactionResult = const Left(
+          ServerFailure('Server error. Please try again later.'),
+        );
+      await pump(tester, const SendScreen());
+      await send(tester);
+      expect(
+        find.text('Server error. Please try again later.'),
+        findsOneWidget,
+      );
     });
   });
 

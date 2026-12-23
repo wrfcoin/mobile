@@ -659,6 +659,40 @@ void main() {
     },
   );
 
+  testWidgets('a hybrid send with no clear answer is not told to try again', (
+    tester,
+  ) async {
+    final derived = await WalletSetupService().importFromMnemonic(_mnemonic);
+    final repository = FakeWalletRepository(
+      taggedKeyStatusResult: Right(
+        TaggedKeyStatus(
+          address: derived.address,
+          nextHeight: 62210,
+          featureActiveAtNextHeight: true,
+          nextNonce: 1,
+          generation: 1,
+          upgraded: true,
+          suiteTag: CryptoSuiteId.hybridEd25519MlDsa65,
+          suiteName: 'HybridEd25519MlDsa65',
+          keyId: await _keyId(HybridPqSuite.hybridEd25519MlDsa65),
+          classicalDisabled: true,
+        ),
+      ),
+      sendHybridPqResult: const Left(
+        ServerFailure('Server error. Please try again later.'),
+      ),
+    );
+    await _pumpSendScreen(
+      tester,
+      repository,
+      amount: '1',
+      expectHybridDialog: true,
+    );
+    expect(repository.hybridSendCalls, 1);
+    expect(find.text(unclearSendFailure.message), findsOneWidget);
+    expect(find.textContaining('try again'), findsNothing);
+  });
+
   testWidgets('upgraded ML-DSA-87 account derives ML-DSA-87 hybrid signer', (
     tester,
   ) async {
