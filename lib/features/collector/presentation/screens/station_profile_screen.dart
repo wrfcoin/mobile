@@ -122,14 +122,6 @@ class _ProfileBodyState extends State<_ProfileBody> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        profile.model,
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
                       CalibrationBadge(stationId: profile.id),
                     ],
                   ),
