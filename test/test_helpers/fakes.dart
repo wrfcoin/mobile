@@ -171,6 +171,9 @@ class FakeWalletRepository implements WalletRepository {
   final Either<Failure, TransferFeeQuote>? transferFeeResult;
   final Either<Failure, Map<String, dynamic>>? sponsorGasResult;
   final Either<Failure, Map<String, dynamic>>? submitUserOpResult;
+
+  /// [sendTransactionResult] is a failure from before the post.
+  bool failBeforeSubmit = false;
   int sendCalls = 0;
   int hybridSendCalls = 0;
   int taggedKeyStatusReads = 0;
@@ -237,7 +240,7 @@ class FakeWalletRepository implements WalletRepository {
     sendCalls++;
     sentAmountBaseUnits.add(amountBaseUnits);
     sentTo.add(to);
-    await onBeforeSubmit?.call(signedNonce);
+    if (!failBeforeSubmit) await onBeforeSubmit?.call(signedNonce);
     return sendTransactionResult ??
         const Right(<String, dynamic>{'hash': '0xabc'});
   }

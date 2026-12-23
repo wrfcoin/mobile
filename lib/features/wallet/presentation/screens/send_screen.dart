@@ -113,6 +113,14 @@ BigInt? _walletBalanceUnits(AsyncValue<WalletModel?> wallet) {
   return BigInt.parse(balance.trim());
 }
 
+/// Shown when a posted transfer got no clear answer. It must agree with the
+/// pending send card on this page, which stays until the chain answers.
+@visibleForTesting
+const unclearSendFailure = ServerFailure(
+  'The network gave no clear answer. This send may have gone through. '
+  'Do not resend.',
+);
+
 const _balanceUnavailable = 'Balance unavailable — refresh and try again';
 
 /// Reads the same provider as WalletScreen, including changes while open.
@@ -856,7 +864,10 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       await pending.markSubmitted(_submissionIdentifier(receipt));
       return receipt;
     } catch (e) {
-      if (began) await pending.markFailed(e);
+      if (began) {
+        await pending.markFailed(e);
+        if (!sendDefinitelyRefused(e)) throw unclearSendFailure;
+      }
       rethrow;
     }
   }
@@ -893,7 +904,10 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       await pending.markSubmitted(_submissionIdentifier(receipt));
       return receipt;
     } catch (e) {
-      if (began) await pending.markFailed(e);
+      if (began) {
+        await pending.markFailed(e);
+        if (!sendDefinitelyRefused(e)) throw unclearSendFailure;
+      }
       rethrow;
     }
   }
