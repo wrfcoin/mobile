@@ -8,6 +8,7 @@ import '../../data/services/station_owner_service.dart';
 import '../providers/station_owner_providers.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/owner_ledger_banner.dart';
+import '../widgets/station_archive_card.dart';
 import '../../../wallet/presentation/providers/wallet_provider.dart';
 import 'station_submit_token_screen.dart';
 
@@ -315,6 +316,7 @@ class _State extends ConsumerState<StationSecurityScreen> {
             const SizedBox(height: 12),
             Text(_error!, style: const TextStyle(color: Colors.red)),
           ],
+          const StationArchiveCard(),
         ],
       ),
     );

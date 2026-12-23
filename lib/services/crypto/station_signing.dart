@@ -28,6 +28,10 @@ const _ownerActionDomain = 'wrfcoin_station_owner_action_v1';
 const _ownerRecoveryAcceptDomain = 'wrfcoin_station_owner_recovery_accept_v1';
 const _ownerRecoveryCancelDomain = 'wrfcoin_station_owner_recovery_cancel_v1';
 
+/// Backend `STATION_ARCHIVE_CONSENT_DOMAIN` (station-archive-consent.ts). Not a
+/// chain message: only the backend reads it.
+const _archiveConsentDomain = 'wrfcoin_station_archive_consent_v1';
+
 /// Prefix of every station id minted for a phone (reserved server-side).
 const mobileStationIdPrefix = 'mob-';
 
@@ -503,6 +507,38 @@ Uint8List stationOwnerSetSubmitterMessage({
   ]);
 }
 
+/// SHA-256 over the archive notice's paragraphs exactly as shown, joined by one
+/// empty line (backend `noticeSha256`).
+String archiveNoticeSha256(List<String> paragraphs) =>
+    crypto.sha256.convert(utf8.encode(paragraphs.join('\n\n'))).toString();
+
+/// The station owner's signed yes or no to the permanent public archive; byte
+/// for byte the backend's `buildStationArchiveConsentMessage`.
+Uint8List stationArchiveConsentMessage({
+  required String chainId,
+  required String networkId,
+  required String stationId,
+  required String ownerAddress,
+  required String answer,
+  required String noticeKind,
+  required String noticeVersion,
+  required String noticeSha256,
+  required int counter,
+  required int expiresAt,
+}) => Uint8List.fromList(<int>[
+  ...utf8.encode(_archiveConsentDomain),
+  ..._lv(chainId),
+  ..._lv(networkId),
+  ..._lv(stationId),
+  ..._lv(ownerAddress),
+  ..._lv(answer),
+  ..._lv(noticeKind),
+  ..._lv(noticeVersion),
+  ..._lv(noticeSha256),
+  ..._u64le(counter),
+  ..._u64le(expiresAt),
+]);
+
 /// A sender's transfer offer: the fixed body plus the sender's signature.
 /// The body is what travels to the new owner (QR in slice B).
 @immutable
@@ -727,6 +763,29 @@ class StationSigningSession {
       expiresAtHeight: expiresAtHeight,
       submitterPubkey: submitterPubkey,
       submitterClass: submitterClass,
+    ),
+  );
+
+  /// One yes or no about the permanent archive, for this wallet's own station.
+  /// [paragraphs] is the notice as it is on screen: the hash is made here.
+  Future<SignedStationMessage> signArchiveConsent({
+    required bool yes,
+    required List<String> paragraphs,
+    required String noticeVersion,
+    required int counter,
+    required int expiresAt,
+  }) => _sign(
+    stationArchiveConsentMessage(
+      chainId: _domain.chainId,
+      networkId: _domain.networkId,
+      stationId: stationId,
+      ownerAddress: ownerAddress,
+      answer: yes ? 'yes' : 'no',
+      noticeKind: 'phone',
+      noticeVersion: noticeVersion,
+      noticeSha256: archiveNoticeSha256(paragraphs),
+      counter: counter,
+      expiresAt: expiresAt,
     ),
   );
 
