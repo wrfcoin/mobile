@@ -309,15 +309,15 @@ class ApiConstants {
   static const String rewardHistory = '/v1/rewards/history';
 
   // Stations
-  static const String oracleStations = '/oracle/stations';
+  /// The public station list. The edge admits it only without a query.
   static const String weatherStations = '/weather/stations';
+
+  /// A station's newest readings. The edge admits public aliases only.
+  static String stationObservations(String alias) =>
+      '/stations/$alias/observations';
 
   /// The signed-in wallet's own stations.
   static const String myStations = '/weather/stations/mine';
-
-  // Operator profiles
-  static String operatorProfile(String walletAddress) =>
-      '/operators/$walletAddress/profile';
 
   // Leaderboard — weather contribution leaderboard at /api/weather/leaderboard
   static const String leaderboard = '/weather/leaderboard';

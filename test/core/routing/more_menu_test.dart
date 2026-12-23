@@ -10,6 +10,7 @@ import 'package:wrfcoin_mobile/core/auth/auth_handoff.dart';
 import 'package:wrfcoin_mobile/core/feature_flags/feature_flags.dart';
 import 'package:wrfcoin_mobile/core/routing/app_router.dart';
 import 'package:wrfcoin_mobile/features/challenges/presentation/screens/challenges_screen.dart';
+import 'package:wrfcoin_mobile/features/collector/presentation/screens/pws_dashboard_screen.dart';
 import 'package:wrfcoin_mobile/features/competitions/presentation/screens/competitions_screen.dart';
 import 'package:wrfcoin_mobile/features/duels/presentation/screens/forecast_duels_screen.dart';
 import 'package:wrfcoin_mobile/features/explorer/presentation/screens/chain_screen.dart';
@@ -44,6 +45,7 @@ const _entries = <(String, String, Type)>[
   ('Chain', '/wallet/chain', ChainScreen),
   ('Nodes', '/wallet/nodes', NetworkNodesScreen),
   ('Weather map', '/weather/map', WeatherMapScreen),
+  ('Weather stations', '/collect/stations', PwsDashboardScreen),
   ('Sky View', '/weather/ar', ArViewerScreen),
   ('Forecast check', '/weather/forecast-check', ForecastCheckScreen),
   ('Competitions', '/profile/competitions', CompetitionsScreen),

@@ -1,4 +1,4 @@
-# PWS and treasury amount units
+# Treasury amount units
 
 Refs #370. Source snapshot: backend main
 `2948f013725ffbb019d5bd0d91093876bcc3937b`.
@@ -26,25 +26,16 @@ it matches that response's explicit currency; the display still makes no unit
 claim. Backend floating-point aggregation precision is outside this mobile
 change; preservation starts at the response string.
 
-## PWS earnings
+## Station earnings
 
-`lib/core/constants/api_constants.dart` requests `/oracle/stations`.
-The backend entrypoint mounts the submit router at
-`enhanced_unified_api_optimized.ts:1497` and the oracle/detail routers at
-`:1565-1566`. Those routers have no station-list response reporting earnings.
-There is no established response contract tying this field to core4 balance
-units or a WRF denomination. This audit does not establish a live endpoint.
-
-If an earnings number is reported, the screen preserves it without conversion
-and displays **Unit not reported**. Missing or malformed amounts are shown as
-unavailable, whereas a reported zero remains zero. No API or chain schema is
-added. Establishing a denomination and scale in a future backend contract is
-required before either display can apply WRF conversion or label it WRF.
+The station list used to request `/oracle/stations`, a route the backend never
+had, and showed an earnings field from it. The list now reads the public
+`/weather/stations`, which reports no earnings, so none are shown.
 
 ## Verification
 
-`test/features/amount_units_370_test.dart` exercises the real PWS API read and
-governance repository-to-screen path, plus the treasury card. It covers decimal
+`test/features/amount_units_370_test.dart` exercises the governance
+repository-to-screen path, plus the treasury card. It covers decimal
 strings larger than JavaScript's safe integer range, zero, absent/malformed
 amounts, API errors, and absence of guessed unit labels. Tests use local Dio
 responses and do not contact a live backend.

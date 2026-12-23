@@ -14,8 +14,6 @@ import 'package:wrfcoin_mobile/features/wallet/presentation/widgets/auth_handoff
 /// dark in both themes. These are the places that use it on purpose.
 const _alwaysDark = {
   'lib/core/theme/app_theme.dart',
-  // A gradient card, dark in both themes.
-  'lib/features/collector/presentation/widgets/share_card.dart',
   // The rank circle is AppColors.surfaceLight, dark in both themes.
   'lib/features/gamification/presentation/screens/leaderboard_screen.dart',
   // The tooltip is AppColors.surface, dark in both themes.

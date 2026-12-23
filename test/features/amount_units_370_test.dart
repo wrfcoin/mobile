@@ -1,19 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:wrfcoin_mobile/core/constants/api_constants.dart';
-import 'package:wrfcoin_mobile/core/feature_flags/feature_flags.dart';
 import 'package:wrfcoin_mobile/core/formatting/reported_amount.dart';
-import 'package:wrfcoin_mobile/core/preferences/app_preferences.dart';
-import 'package:wrfcoin_mobile/features/collector/presentation/providers/sensor_stream_provider.dart';
-import 'package:wrfcoin_mobile/features/collector/presentation/screens/pws_dashboard_screen.dart';
 import 'package:wrfcoin_mobile/features/governance/data/repositories/governance_repository_impl.dart';
 import 'package:wrfcoin_mobile/features/governance/presentation/widgets/treasury_card.dart';
-import 'package:wrfcoin_mobile/services/api/api_client.dart';
-
-import '../test_helpers/fakes.dart';
 
 const _largeBase = '9007199254740993';
 const _largeDisplay = '90071992.54740993';
@@ -80,63 +70,6 @@ Future<void> _pumpTreasury(
       ),
     ),
   );
-  expect(tester.takeException(), isNull);
-}
-
-Future<void> _pumpPws(WidgetTester tester, Map<String, Object?> station) async {
-  SharedPreferences.setMockInitialValues({});
-  final prefs = await SharedPreferences.getInstance();
-  final calls = <String>[];
-  final dio = Dio()
-    ..interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          calls.add(options.path);
-          handler.resolve(
-            Response(
-              requestOptions: options,
-              statusCode: 200,
-              data: {
-                'success': true,
-                'data': [
-                  {
-                    'id': 'st_synthetic',
-                    'name': 'Fixture station',
-                    'status': 'offline',
-                    ...station,
-                  },
-                ],
-              },
-            ),
-          );
-        },
-      ),
-    );
-  addTearDown(() => dio.close(force: true));
-  await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        appPreferencesStoreProvider.overrideWithValue(
-          TestAppPreferencesStore(const AppPreferences()),
-        ),
-        apiClientProvider.overrideWithValue(ApiClient(dio: dio)),
-        sensorStreamProvider.overrideWith((ref) => const Stream.empty()),
-      ],
-      child: const MaterialApp(home: PwsDashboardScreen()),
-    ),
-  );
-  // The sensor loading indicator can keep animating. Await the completed
-  // station response/render instead of waiting for all screen animations.
-  for (
-    var i = 0;
-    i < 20 && find.text('Fixture station').evaluate().isEmpty;
-    i++
-  ) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-  expect(calls, [ApiConstants.oracleStations]);
-  expect(find.text('Fixture station'), findsOneWidget);
   expect(tester.takeException(), isNull);
 }
 
@@ -219,15 +152,6 @@ void main() {
       expect(find.text('$expected WRF'), findsOneWidget);
       expect(find.textContaining('Unit not reported'), findsNothing);
     });
-    testWidgets('PWS $encoding $amount uses only its own earnings metadata', (
-      tester,
-    ) async {
-      await _pumpPws(tester, {
-        'earnings': amount,
-        'amountUnits': _units('earnings', encoding),
-      });
-      expect(find.text('$expected WRF earned'), findsOneWidget);
-    });
   }
 
   for (final (name, override) in <(String, Map<String, Object?>)>[
@@ -275,39 +199,6 @@ void main() {
       _expectUnavailable('Balance unavailable', amount);
     });
   }
-
-  for (final amount in [_largeBase, '0', null]) {
-    testWidgets('bare PWS earnings $amount remain unavailable', (tester) async {
-      await _pumpPws(tester, {'earnings': amount});
-      _expectUnavailable('Earnings unavailable', amount);
-    });
-  }
-  testWidgets('PWS cannot borrow the separate station earnings contract', (
-    tester,
-  ) async {
-    await _pumpPws(tester, {
-      'earnings': _largeBase,
-      'amountUnits': {
-        ..._units('earnings[].amountBaseUnits', 'base_units'),
-        'fields': {
-          'earnings[].amountBaseUnits': 'base_units',
-          'earnings[].amountWrf': 'display_units',
-          'totals.rewardedBaseUnits': 'base_units',
-          'totals.rewardedWrf': 'display_units',
-        },
-      },
-    });
-    _expectUnavailable('Earnings unavailable', _largeBase);
-  });
-  testWidgets('PWS unavailable known units never manufacture a zero total', (
-    tester,
-  ) async {
-    await _pumpPws(tester, {
-      'earnings': '0',
-      'amountUnits': {..._units('earnings', 'base_units'), 'available': false},
-    });
-    _expectUnavailable('Earnings unavailable', '0');
-  });
 
   testWidgets('treasury card without metadata does not label caller strings', (
     tester,
