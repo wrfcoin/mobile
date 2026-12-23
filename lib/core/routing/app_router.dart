@@ -19,7 +19,7 @@ import '../../features/collector/presentation/screens/sensor_settings_screen.dar
 import '../../features/collector/presentation/screens/imagery_upload_screen.dart';
 import '../../features/collector/presentation/screens/pws_dashboard_screen.dart';
 import '../../features/collector/presentation/screens/station_accept_screen.dart';
-import '../../features/collector/presentation/screens/station_profile_screen.dart';
+import '../../features/collector/presentation/screens/public_station_screen.dart';
 import '../../features/collector/presentation/screens/station_recovery_screen.dart';
 import '../../features/collector/presentation/screens/station_security_screen.dart';
 import '../../features/collector/presentation/screens/station_transfer_screen.dart';
@@ -399,8 +399,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         path: ':stationId',
                         pageBuilder: (context, state) => _fadePage(
                           key: state.pageKey,
-                          child: StationProfileScreen(
-                            stationId: state.pathParameters['stationId'] ?? '',
+                          child: PublicStationScreen(
+                            alias: state.pathParameters['stationId'] ?? '',
                           ),
                         ),
                       ),

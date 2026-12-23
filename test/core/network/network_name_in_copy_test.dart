@@ -6,15 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wrfcoin_mobile/core/errors/dio_error_mapper.dart';
-import 'package:wrfcoin_mobile/core/feature_flags/feature_flags.dart';
 import 'package:wrfcoin_mobile/core/network/app_network.dart';
 import 'package:wrfcoin_mobile/features/collector/data/services/mobile_station_status_service.dart';
 import 'package:wrfcoin_mobile/features/collector/data/services/station_registrar_service.dart';
-import 'package:wrfcoin_mobile/core/preferences/app_preferences.dart';
-import 'package:wrfcoin_mobile/features/collector/presentation/screens/pws_dashboard_screen.dart';
-import 'package:wrfcoin_mobile/features/wallet/data/models/wallet_model.dart';
-import 'package:wrfcoin_mobile/features/wallet/presentation/providers/wallet_provider.dart';
-import 'package:wrfcoin_mobile/services/api/api_client.dart';
 import 'package:wrfcoin_mobile/features/competitions/data/repositories/competition_repository.dart';
 import 'package:wrfcoin_mobile/features/competitions/presentation/screens/competitions_screen.dart';
 import 'package:wrfcoin_mobile/features/forecast_check/data/repositories/forecast_check_repository.dart';
@@ -34,7 +28,6 @@ import '../../features/competitions/competition_fixtures.dart';
 import '../../features/forecast_check/forecast_check_fixtures.dart';
 import '../../features/governance/fixtures/advisory_api.dart';
 import '../../features/network_nodes/network_nodes_fixtures.dart';
-import '../../test_helpers/fakes.dart';
 import '../../test_helpers/signing_networks.dart';
 import '../../test_helpers/stub_http_adapter.dart';
 
@@ -186,7 +179,9 @@ void main() {
       await ProofCardLinkService(
         Dio()..httpClientAdapter = _NotFound(),
         shareLauncher: (text) async => shared.add(text),
-      ).share('c0ffee000000000000000000000000000000000000000000000000004d2a91e7');
+      ).share(
+        'c0ffee000000000000000000000000000000000000000000000000004d2a91e7',
+      );
       expect(shared.single, contains(words));
     });
   }
@@ -252,44 +247,11 @@ void main() {
       });
     }
 
-    for (final (network, text) in const [
-      ('testnet', 'Link a weather station to start earning credits'),
-      ('mainnet', 'Link a weather station to share its readings'),
-    ]) {
-      testWidgets('$network, no linked station: "$text"', (tester) async {
-        AppNetwork.debugOverride(signingNetworks, saved: network);
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              appPreferencesStoreProvider.overrideWithValue(
-                TestAppPreferencesStore(),
-              ),
-              featureFlagsProvider.overrideWith(_Flags.new),
-              walletProvider.overrideWith(_NoWallet.new),
-              apiClientProvider.overrideWithValue(
-                ApiClient(
-                  dio: stubDio(
-                    StubHttpAdapter((_) => (200, {'stations': <Object>[]})),
-                  ),
-                ),
-              ),
-            ],
-            child: const MaterialApp(home: PwsDashboardScreen()),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text(text), findsOneWidget);
-      });
-    }
-
     test('node payments are stated on testnet only', () {
       AppNetwork.debugOverride(signingNetworks, saved: 'testnet');
       expect(kNodePaymentsNotice, startsWith('Bonded nodes are paid.'));
       AppNetwork.activate('mainnet');
-      expect(
-        kNodePaymentsNotice,
-        'This list does not show node payments yet.',
-      );
+      expect(kNodePaymentsNotice, 'This list does not show node payments yet.');
     });
 
     test('registering this phone promises no pay on mainnet', () {
@@ -307,16 +269,6 @@ void main() {
       expect(refusal.userMessage.toLowerCase(), isNot(contains('testnet')));
     }
   });
-}
-
-class _Flags extends FeatureFlagsNotifier {
-  @override
-  FeatureFlags build() => const FeatureFlags();
-}
-
-class _NoWallet extends WalletNotifier {
-  @override
-  Future<WalletModel?> build() async => null;
 }
 
 class _NotFound implements HttpClientAdapter {

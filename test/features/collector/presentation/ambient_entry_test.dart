@@ -38,7 +38,9 @@ class _Transport implements HttpClientAdapter {
   ) async {
     paths.add(options.path);
     return ResponseBody.fromString(
-      jsonEncode(status == 200 ? [] : {'error': 'Unavailable'}),
+      jsonEncode(
+        status == 200 ? {'stations': <Object>[]} : {'error': 'Unavailable'},
+      ),
       status,
       headers: {
         Headers.contentTypeHeader: ['application/json'],
@@ -79,7 +81,7 @@ void main() {
           find.byTooltip('Connect Ambient station'),
           enabled ? findsOneWidget : findsNothing,
         );
-        expect(transport.paths, ['/oracle/stations']);
+        expect(transport.paths, ['/weather/stations']);
         expect(find.text('Scanning local network…'), findsNothing);
         expect(
           find.text('No Ecowitt or Davis stations found on this network.'),
@@ -92,7 +94,7 @@ void main() {
             find.text('Sign in from Wallet before connecting a station.'),
             findsOneWidget,
           );
-          expect(transport.paths, ['/oracle/stations']);
+          expect(transport.paths, ['/weather/stations']);
         }
       });
     }

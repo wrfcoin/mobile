@@ -26,6 +26,7 @@ class MoreScreen extends ConsumerWidget {
             _Entry(Icons.link, 'Chain', '/wallet/chain'),
             _Entry(Icons.hub_outlined, 'Nodes', '/wallet/nodes'),
             _Entry(Icons.map, 'Weather map', '/weather/map'),
+            _Entry(Icons.router, 'Weather stations', '/collect/stations'),
             _Entry(Icons.stars, 'Sky View', '/weather/ar'),
           ]),
           _Group('Forecasting', [
