@@ -39,3 +39,23 @@ class WalletSendGate {
 final walletSendEnabledProvider = Provider<bool>(
   (ref) => WalletSendGate.enabled,
 );
+
+/// Compile-time gate for the station owner's answer about the permanent public
+/// archive. Off in every build mode unless the build says
+/// `--dart-define=WRFCOIN_STATION_ARCHIVE=on`. While it is off the app never
+/// asks the backend about it.
+class StationArchiveGate {
+  const StationArchiveGate._();
+
+  static const String defineName = 'WRFCOIN_STATION_ARCHIVE';
+  static const String _override = String.fromEnvironment(defineName);
+
+  static bool resolve(String override) => override.trim().toLowerCase() == 'on';
+
+  static bool get enabled => resolve(_override);
+}
+
+/// Whether this build asks station owners about the archive. Tests override it.
+final stationArchiveEnabledProvider = Provider<bool>(
+  (ref) => StationArchiveGate.enabled,
+);
