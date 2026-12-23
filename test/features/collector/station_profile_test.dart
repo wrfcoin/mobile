@@ -9,7 +9,6 @@ import 'package:wrfcoin_mobile/features/collector/presentation/widgets/uptime_ba
 StationProfile _mockProfile() => StationProfile(
       id: 'station-abc',
       name: 'Test Station Alpha',
-      model: 'Davis Vantage Pro2',
       status: 'online',
       memberSince: DateTime(2025, 6, 15),
       totalReadings: 25000,
@@ -67,9 +66,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Station name and model should appear
+      // Station name should appear
       expect(find.text('Test Station Alpha'), findsOneWidget);
-      expect(find.text('Davis Vantage Pro2'), findsOneWidget);
 
       // Uptime badge should be present
       expect(find.byType(UptimeBadge), findsOneWidget);

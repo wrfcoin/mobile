@@ -24,7 +24,6 @@ class StationReading {
 class StationProfile {
   final String id;
   final String name;
-  final String model;
   final String status;
   final DateTime memberSince;
   final int totalReadings;
@@ -53,7 +52,6 @@ class StationProfile {
   const StationProfile({
     required this.id,
     required this.name,
-    required this.model,
     required this.status,
     required this.memberSince,
     required this.totalReadings,
@@ -120,11 +118,7 @@ Future<StationProfile> _loadProfile(
     final qualityScore = (data['qualityScore'] as num?)?.toDouble() ?? 0.0;
     final rank = (data['rank'] as num?)?.toInt() ?? 0;
 
-    final badgesRaw = data['badges'];
-    final badges = badgesRaw is List
-        ? badgesRaw.map((b) => b.toString()).toList()
-        : <String>[];
-
+    // This endpoint has no station model, so none is shown; its badges are not one.
     // forecastContributions maps to totalSubmissions from the operator profile.
     // contributorPercentile is derived from rank (lower rank = better percentile).
     // We do not have per-station reading arrays from this endpoint, so recentReadings
@@ -133,7 +127,6 @@ Future<StationProfile> _loadProfile(
     return StationProfile(
       id: walletAddress,
       name: name,
-      model: badges.isNotEmpty ? badges.first : 'WRFCoin Station',
       status: 'online',
       memberSince: memberSince,
       totalReadings: totalSubmissions,
