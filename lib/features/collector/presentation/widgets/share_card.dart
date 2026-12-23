@@ -82,53 +82,24 @@ class ShareCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
+                if (profile.quality case final quality?)
+                  _ShareStat(
+                    value: '${quality.toStringAsFixed(1)}%',
+                    label: 'Quality',
+                    color: AppColors.success,
+                  ),
                 _ShareStat(
-                  value: '${profile.uptimePercent.toStringAsFixed(1)}%',
-                  label: 'Uptime',
-                  color: AppColors.success,
-                ),
-                _ShareStat(
-                  value: _formatReadings(profile.totalReadings),
+                  value: profile.readingsText,
                   label: 'Readings',
                   color: AppColors.primary,
                 ),
-                _ShareStat(
-                  value: 'Top ${profile.contributorPercentile}%',
-                  label: 'Rank',
-                  color: AppColors.secondary,
-                ),
+                if (profile.rank case final rank?)
+                  _ShareStat(
+                    value: '#$rank',
+                    label: 'Rank by readings',
+                    color: AppColors.secondary,
+                  ),
               ],
-            ),
-            const SizedBox(height: 20),
-
-            // Current conditions
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceLight.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  if (profile.recentReadings.isNotEmpty) ...[
-                    _ConditionChip(
-                      icon: Icons.thermostat,
-                      value:
-                          '${profile.recentReadings.last.temperature.toStringAsFixed(1)}°C',
-                    ),
-                    _ConditionChip(
-                      icon: Icons.water_drop,
-                      value: '${profile.recentReadings.last.humidity}%',
-                    ),
-                    _ConditionChip(
-                      icon: Icons.speed,
-                      value:
-                          '${profile.recentReadings.last.pressure.toStringAsFixed(0)} hPa',
-                    ),
-                  ],
-                ],
-              ),
             ),
             const SizedBox(height: 16),
 
@@ -141,13 +112,6 @@ class ShareCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  static String _formatReadings(int count) {
-    if (count >= 1000) {
-      return '${(count / 1000).toStringAsFixed(1)}K';
-    }
-    return count.toString();
   }
 }
 
@@ -179,32 +143,6 @@ class _ShareStat extends StatelessWidget {
         Text(
           label,
           style: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
-        ),
-      ],
-    );
-  }
-}
-
-class _ConditionChip extends StatelessWidget {
-  final IconData icon;
-  final String value;
-
-  const _ConditionChip({required this.icon, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: AppColors.textSecondary),
-        const SizedBox(width: 4),
-        Text(
-          value,
-          style: const TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-          ),
         ),
       ],
     );

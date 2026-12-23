@@ -5,72 +5,43 @@ import '../../../../core/constants/api_constants.dart';
 import '../../../../services/api/api_client.dart';
 import '../../../../services/api/api_response.dart';
 
-/// Data model for a single sensor reading snapshot.
-class StationReading {
-  final DateTime timestamp;
-  final double temperature;
-  final int humidity;
-  final double pressure;
-
-  const StationReading({
-    required this.timestamp,
-    required this.temperature,
-    required this.humidity,
-    required this.pressure,
-  });
-}
-
-/// Data model representing a station's complete profile.
+/// What the operator profile says about a station. A null value was not in
+/// the answer: it is unknown, not zero. The endpoint has no online state,
+/// uptime, coverage, sensor values or station model, so none are kept here.
 class StationProfile {
   final String id;
   final String name;
-  final String status;
-  final DateTime memberSince;
-  final int totalReadings;
-  final double uptimePercent;
-  final List<StationReading> recentReadings;
+  final DateTime? memberSince;
+  final int? totalReadings;
 
-  // Impact stats
-  final int forecastContributions;
-  final double coverageRadiusKm;
-  final int contributorPercentile;
+  /// Average quality score of the readings, 0 to 100. Null without readings.
+  final double? quality;
 
-  // Rolling 24h stats
-  final double tempMin24h;
-  final double tempMax24h;
-  final double tempAvg24h;
-  final double humidityMin24h;
-  final double humidityMax24h;
-  final double humidityAvg24h;
-  final double pressureMin24h;
-  final double pressureMax24h;
-  final double pressureAvg24h;
-
-  // Uptime heatmap: day-of-year -> number of readings (0-48 for 30-min intervals)
-  final Map<int, int> uptimeHeatmap;
+  /// Place among all contributors by number of readings; 1 is the most.
+  final int? rank;
 
   const StationProfile({
     required this.id,
     required this.name,
-    required this.status,
-    required this.memberSince,
-    required this.totalReadings,
-    required this.uptimePercent,
-    required this.recentReadings,
-    required this.forecastContributions,
-    required this.coverageRadiusKm,
-    required this.contributorPercentile,
-    required this.tempMin24h,
-    required this.tempMax24h,
-    required this.tempAvg24h,
-    required this.humidityMin24h,
-    required this.humidityMax24h,
-    required this.humidityAvg24h,
-    required this.pressureMin24h,
-    required this.pressureMax24h,
-    required this.pressureAvg24h,
-    required this.uptimeHeatmap,
+    this.memberSince,
+    this.totalReadings,
+    this.quality,
+    this.rank,
   });
+
+  String get readingsText {
+    final count = totalReadings;
+    if (count == null) return 'Unavailable';
+    if (count == 0) return 'None yet';
+    if (count >= 1000000) return '${(count / 1000000).toStringAsFixed(1)}M';
+    if (count >= 1000) return '${(count / 1000).toStringAsFixed(1)}K';
+    return '$count';
+  }
+}
+
+/// The server answered that it has no profile for this station.
+class StationProfileNotFound implements Exception {
+  const StationProfileNotFound();
 }
 
 /// Provides a [StationProfile] for a given wallet address (operator).
@@ -88,65 +59,48 @@ Future<StationProfile> _loadProfile(
   ApiClient apiClient,
   String walletAddress,
 ) async {
+  final Response<dynamic> response;
   try {
-    final response = await apiClient.dio.get(
+    response = await apiClient.dio.get(
       ApiConstants.operatorProfile(walletAddress),
     );
-
-    final outer = unwrapMapPayload(response.data);
-    // Backend wraps the profile under a 'profile' key:
-    // { success: true, profile: { ... } }
-    final raw = outer['profile'];
-    final data = (raw is Map<String, dynamic>)
-        ? raw
-        : (outer.isNotEmpty ? outer : const <String, dynamic>{});
-
-    final joinedAtRaw = data['joinedAt'] as String?;
-    final memberSince = joinedAtRaw != null
-        ? DateTime.tryParse(joinedAtRaw) ?? DateTime.now()
-        : DateTime.now();
-
-    final displayName = data['displayName'] as String?;
-    final shortAddr = walletAddress.length >= 10
-        ? '${walletAddress.substring(0, 6).toUpperCase()}...${walletAddress.substring(walletAddress.length - 4).toUpperCase()}'
-        : walletAddress.toUpperCase();
-    final name = (displayName != null && displayName.isNotEmpty)
-        ? displayName
-        : 'Station $shortAddr';
-
-    final totalSubmissions = (data['totalSubmissions'] as num?)?.toInt() ?? 0;
-    final qualityScore = (data['qualityScore'] as num?)?.toDouble() ?? 0.0;
-    final rank = (data['rank'] as num?)?.toInt() ?? 0;
-
-    // This endpoint has no station model, so none is shown; its badges are not one.
-    // forecastContributions maps to totalSubmissions from the operator profile.
-    // contributorPercentile is derived from rank (lower rank = better percentile).
-    // We do not have per-station reading arrays from this endpoint, so recentReadings
-    // and heatmap are left empty; callers that need them should use a dedicated
-    // station readings endpoint.
-    return StationProfile(
-      id: walletAddress,
-      name: name,
-      status: 'online',
-      memberSince: memberSince,
-      totalReadings: totalSubmissions,
-      uptimePercent: qualityScore.clamp(0.0, 100.0),
-      recentReadings: const [],
-      forecastContributions: totalSubmissions,
-      coverageRadiusKm: 0.0,
-      contributorPercentile: rank > 0 ? rank : 0,
-      tempMin24h: 0.0,
-      tempMax24h: 0.0,
-      tempAvg24h: 0.0,
-      humidityMin24h: 0.0,
-      humidityMax24h: 0.0,
-      humidityAvg24h: 0.0,
-      pressureMin24h: 0.0,
-      pressureMax24h: 0.0,
-      pressureAvg24h: 0.0,
-      uptimeHeatmap: const {},
-    );
-  } on DioException {
+  } on DioException catch (e) {
+    if (e.response?.statusCode == 404) throw const StationProfileNotFound();
     rethrow;
   }
+
+  // Backend wraps the profile under a 'profile' key:
+  // { success: true, profile: { ... } }
+  final outer = unwrapMapPayload(response.data);
+  final raw = outer['profile'];
+  final data = raw is Map<String, dynamic> ? raw : outer;
+  if (!data.containsKey('walletAddress') &&
+      !data.containsKey('totalSubmissions')) {
+    throw const FormatException('The answer is not an operator profile');
+  }
+
+  final displayName = data['displayName'];
+  final shortAddr = walletAddress.length >= 10
+      ? '${walletAddress.substring(0, 6).toUpperCase()}...${walletAddress.substring(walletAddress.length - 4).toUpperCase()}'
+      : walletAddress.toUpperCase();
+  final joinedAt = data['joinedAt'];
+  final readings = _number(data['totalSubmissions'])?.toInt();
+  final hasReadings = readings != null && readings > 0;
+  final rank = _number(data['rank'])?.toInt();
+
+  return StationProfile(
+    id: walletAddress,
+    name: displayName is String && displayName.isNotEmpty
+        ? displayName
+        : 'Station $shortAddr',
+    memberSince: joinedAt is String ? DateTime.tryParse(joinedAt) : null,
+    totalReadings: readings,
+    // The server sends 0 when there is nothing to average.
+    quality: hasReadings
+        ? _number(data['qualityScore'])?.toDouble().clamp(0.0, 100.0)
+        : null,
+    rank: hasReadings && rank != null && rank > 0 ? rank : null,
+  );
 }
+
+num? _number(Object? value) => value is num ? value : null;

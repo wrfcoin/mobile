@@ -4,32 +4,24 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_theme.dart';
 
-/// Circular badge showing station uptime percentage.
-///
-/// Color coded: green (>=99%), yellow (>=95%), red (<95%).
-class UptimeBadge extends StatelessWidget {
-  final double uptimePercent;
+/// Circular badge showing the average quality score of a station's readings, 0 to 100%.
+class QualityBadge extends StatelessWidget {
+  final double quality;
   final double size;
 
-  const UptimeBadge({super.key, required this.uptimePercent, this.size = 72});
-
-  Color get _color {
-    if (uptimePercent >= 99) return AppColors.success;
-    if (uptimePercent >= 95) return AppColors.warning;
-    return AppColors.error;
-  }
+  const QualityBadge({super.key, required this.quality, this.size = 72});
 
   @override
   Widget build(BuildContext context) {
-    final fraction = (uptimePercent / 100).clamp(0.0, 1.0);
+    final fraction = (quality / 100).clamp(0.0, 1.0);
 
     return SizedBox(
       width: size,
       height: size,
       child: CustomPaint(
-        painter: _UptimeArcPainter(
+        painter: _QualityArcPainter(
           fraction: fraction,
-          color: _color,
+          color: AppColors.primary,
           trackColor: Theme.of(context).colorScheme.surface,
         ),
         child: Center(
@@ -37,15 +29,15 @@ class UptimeBadge extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${uptimePercent.toStringAsFixed(1)}%',
+                '${quality.toStringAsFixed(1)}%',
                 style: TextStyle(
-                  color: _color,
+                  color: AppColors.primary,
                   fontSize: size * 0.2,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               Text(
-                'uptime',
+                'quality',
                 style: TextStyle(
                   color: AppColors.textSecondary,
                   fontSize: size * 0.12,
@@ -59,12 +51,12 @@ class UptimeBadge extends StatelessWidget {
   }
 }
 
-class _UptimeArcPainter extends CustomPainter {
+class _QualityArcPainter extends CustomPainter {
   final double fraction;
   final Color color;
   final Color trackColor;
 
-  _UptimeArcPainter({
+  _QualityArcPainter({
     required this.fraction,
     required this.color,
     required this.trackColor,
@@ -102,6 +94,6 @@ class _UptimeArcPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_UptimeArcPainter oldDelegate) =>
+  bool shouldRepaint(_QualityArcPainter oldDelegate) =>
       fraction != oldDelegate.fraction || color != oldDelegate.color;
 }
