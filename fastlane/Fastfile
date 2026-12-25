@@ -161,13 +161,15 @@ def validated_release_context
   }
 end
 
-def write_release_manifest(platform:, artifact_paths:, version:, build_number:)
+def write_release_manifest(platform:, artifact_paths:, version:, build_number:, network_defines: {})
+  UI.user_error!("No artifacts specified for #{platform} release metadata") if artifact_paths.empty?
   checksums = artifact_paths.each_with_object({}) do |path, memo|
-    next unless File.exist?(path)
+    UI.user_error!("Expected release artifact missing: #{path}") unless File.exist?(path)
 
     memo[File.basename(path)] = Digest::SHA256.file(path).hexdigest
   end
 
+  lockfile_sha256 = File.exist?("pubspec.lock") ? Digest::SHA256.file("pubspec.lock").hexdigest : nil
   FileUtils.mkdir_p("build/release")
   File.write(
     "build/release/#{platform}-release-metadata.json",
@@ -178,6 +180,14 @@ def write_release_manifest(platform:, artifact_paths:, version:, build_number:)
         build_number: build_number,
         git_sha: ENV["GITHUB_SHA"] || `git rev-parse HEAD`.strip,
         generated_at_utc: Time.now.utc.iso8601,
+        pubspec_lock_sha256: lockfile_sha256,
+        network: {
+          default_network: network_defines["DEFAULT_NETWORK"] || env_or_nil("DEFAULT_NETWORK") || "testnet",
+          require_mainnet: (env_or_nil("REQUIRE_MAINNET") || "false") == "true",
+          mainnet_configured: !network_defines["MAINNET_API_BASE_URL"].nil?,
+          mainnet_genesis_hash: network_defines["MAINNET_GENESIS_HASH"],
+          pressure_worker_pubkey: network_defines["WRFCOIN_PRESSURE_WORKER_PUBKEY"],
+        },
         artifacts: checksums,
       }
     )
@@ -185,7 +195,8 @@ def write_release_manifest(platform:, artifact_paths:, version:, build_number:)
 end
 
 def flutter_pub_get
-  sh("flutter pub get")
+  sh("bash", "scripts/ci_pub_get.sh")
+  sh("git", "diff", "--exit-code", "--", "pubspec.lock")
 end
 
 # Testnet remains available to existing installs even with a mainnet default.
@@ -233,14 +244,14 @@ def release_dart_defines
 end
 
 def flutter_build_ipa(version:, build_number:)
-  sh("flutter build ipa --release --build-name #{version} --build-number #{build_number} #{release_dart_defines}")
+  sh("flutter build ipa --release --no-pub --build-name #{version} --build-number #{build_number} #{release_dart_defines}")
   ipa = Dir["build/ios/ipa/*.ipa"].sort.last
   UI.user_error!("No ipa produced by flutter build ipa") if ipa.nil?
   ipa
 end
 
 def flutter_build_aab(version:, build_number:)
-  sh("flutter build appbundle --release --build-name #{version} --build-number #{build_number} #{release_dart_defines}")
+  sh("flutter build appbundle --release --no-pub --build-name #{version} --build-number #{build_number} #{release_dart_defines}")
   aab = Dir["build/app/outputs/bundle/release/*.aab"].sort.last
   UI.user_error!("No aab produced by flutter build appbundle") if aab.nil?
   aab
@@ -386,6 +397,7 @@ platform :ios do
       artifact_paths: [ipa],
       version: context[:version],
       build_number: context[:build_number],
+      network_defines: release_network_defines!(release_api_base_url!),
     )
 
     pilot(
@@ -411,6 +423,7 @@ platform :android do
       artifact_paths: [aab],
       version: context[:version],
       build_number: context[:build_number],
+      network_defines: release_network_defines!(release_api_base_url!),
     )
 
     supply(
