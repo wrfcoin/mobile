@@ -161,13 +161,15 @@ def validated_release_context
   }
 end
 
-def write_release_manifest(platform:, artifact_paths:, version:, build_number:)
+def write_release_manifest(platform:, artifact_paths:, version:, build_number:, network_defines: {})
+  UI.user_error!("No artifacts specified for #{platform} release metadata") if artifact_paths.empty?
   checksums = artifact_paths.each_with_object({}) do |path, memo|
-    next unless File.exist?(path)
+    UI.user_error!("Expected release artifact missing: #{path}") unless File.exist?(path)
 
     memo[File.basename(path)] = Digest::SHA256.file(path).hexdigest
   end
 
+  lockfile_sha256 = File.exist?("pubspec.lock") ? Digest::SHA256.file("pubspec.lock").hexdigest : nil
   FileUtils.mkdir_p("build/release")
   File.write(
     "build/release/#{platform}-release-metadata.json",
@@ -178,6 +180,14 @@ def write_release_manifest(platform:, artifact_paths:, version:, build_number:)
         build_number: build_number,
         git_sha: ENV["GITHUB_SHA"] || `git rev-parse HEAD`.strip,
         generated_at_utc: Time.now.utc.iso8601,
+        pubspec_lock_sha256: lockfile_sha256,
+        network: {
+          default_network: network_defines["DEFAULT_NETWORK"] || env_or_nil("DEFAULT_NETWORK") || "testnet",
+          require_mainnet: (env_or_nil("REQUIRE_MAINNET") || "false") == "true",
+          mainnet_configured: !network_defines["MAINNET_API_BASE_URL"].nil?,
+          mainnet_genesis_hash: network_defines["MAINNET_GENESIS_HASH"],
+          pressure_worker_pubkey: network_defines["WRFCOIN_PRESSURE_WORKER_PUBKEY"],
+        },
         artifacts: checksums,
       }
     )
@@ -185,7 +195,8 @@ def write_release_manifest(platform:, artifact_paths:, version:, build_number:)
 end
 
 def flutter_pub_get
-  sh("flutter pub get")
+  sh("bash", "scripts/ci_pub_get.sh")
+  sh("git", "diff", "--exit-code", "--", "pubspec.lock")
 end
 
 # Testnet remains available to existing installs even with a mainnet default.
@@ -218,29 +229,42 @@ def release_network_defines!(testnet_url)
   settings
 end
 
-def release_dart_defines
+def release_build_settings!
   api_base_url = release_api_base_url!
   pin_set = release_tls_pin_set!
+  wallet_auth_defines = optional_wallet_auth_defines!
+  network_defines = release_network_defines!(api_base_url)
   defines = [
     "--dart-define=#{Shellwords.escape("API_BASE_URL=#{api_base_url}")}",
     "--dart-define=#{Shellwords.escape("TLS_SECURITY_PROFILE=public-release")}",
     "--dart-define=#{Shellwords.escape("TLS_PIN_SET=#{pin_set}")}",
   ]
-  optional_wallet_auth_defines!.merge(release_network_defines!(api_base_url)).each do |key, value|
+  wallet_auth_defines.merge(network_defines).each do |key, value|
     defines << "--dart-define=#{Shellwords.escape("#{key}=#{value}")}"
   end
-  defines.join(" ")
+  {
+    api_base_url: api_base_url,
+    pin_set: pin_set,
+    network_defines: network_defines,
+    dart_defines: defines.join(" "),
+  }
 end
 
-def flutter_build_ipa(version:, build_number:)
-  sh("flutter build ipa --release --build-name #{version} --build-number #{build_number} #{release_dart_defines}")
+def release_dart_defines
+  release_build_settings![:dart_defines]
+end
+
+def flutter_build_ipa(version:, build_number:, dart_defines: nil)
+  defines = dart_defines || release_dart_defines
+  sh("flutter build ipa --release --no-pub --build-name #{version} --build-number #{build_number} #{defines}")
   ipa = Dir["build/ios/ipa/*.ipa"].sort.last
   UI.user_error!("No ipa produced by flutter build ipa") if ipa.nil?
   ipa
 end
 
-def flutter_build_aab(version:, build_number:)
-  sh("flutter build appbundle --release --build-name #{version} --build-number #{build_number} #{release_dart_defines}")
+def flutter_build_aab(version:, build_number:, dart_defines: nil)
+  defines = dart_defines || release_dart_defines
+  sh("flutter build appbundle --release --no-pub --build-name #{version} --build-number #{build_number} #{defines}")
   aab = Dir["build/app/outputs/bundle/release/*.aab"].sort.last
   UI.user_error!("No aab produced by flutter build appbundle") if aab.nil?
   aab
@@ -380,12 +404,18 @@ platform :ios do
       code_sign_identity: "Apple Distribution",
     )
 
-    ipa = flutter_build_ipa(version: context[:version], build_number: context[:build_number])
+    build_settings = release_build_settings!
+    ipa = flutter_build_ipa(
+      version: context[:version],
+      build_number: context[:build_number],
+      dart_defines: build_settings[:dart_defines],
+    )
     write_release_manifest(
       platform: "ios",
       artifact_paths: [ipa],
       version: context[:version],
       build_number: context[:build_number],
+      network_defines: build_settings[:network_defines],
     )
 
     pilot(
@@ -405,12 +435,18 @@ platform :android do
     android_signing_env!
     flutter_pub_get
 
-    aab = flutter_build_aab(version: context[:version], build_number: context[:build_number])
+    build_settings = release_build_settings!
+    aab = flutter_build_aab(
+      version: context[:version],
+      build_number: context[:build_number],
+      dart_defines: build_settings[:dart_defines],
+    )
     write_release_manifest(
       platform: "android",
       artifact_paths: [aab],
       version: context[:version],
       build_number: context[:build_number],
+      network_defines: build_settings[:network_defines],
     )
 
     supply(
