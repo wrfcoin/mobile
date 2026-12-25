@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/errors/failures.dart';
+import '../../../../core/network/app_network.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_error_widget.dart';
 import '../../data/models/advisory_proposal.dart';
@@ -141,7 +142,11 @@ class _Body extends StatelessWidget {
                 ],
                 const SizedBox(height: 12),
                 Text(
-                  describeAdvisoryDeadline(p, observedAtHeight),
+                  describeAdvisoryDeadline(
+                    p,
+                    observedAtHeight,
+                    chainId: AppNetwork.active.chainId,
+                  ),
                   style: const TextStyle(fontSize: 14),
                 ),
                 if (observedAtHeight != null &&

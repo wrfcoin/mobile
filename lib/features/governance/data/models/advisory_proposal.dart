@@ -139,9 +139,12 @@ String advisoryStatusLabel(String status) => switch (status) {
   _ => status,
 };
 
-/// The deadline as a block height plus an estimate at ~77 s per block from
-/// the height the node reported. Without a reported height, only the block.
-String describeAdvisoryDeadline(AdvisoryProposal p, int? observedAtHeight) {
+/// Only chain 888 has a measured cadence for this display estimate.
+String describeAdvisoryDeadline(
+  AdvisoryProposal p,
+  int? observedAtHeight, {
+  required String chainId,
+}) {
   final finalized = p.finalizedAtBlock;
   if (finalized != null) return 'Decided at block $finalized';
   final deadline = p.votingDeadline;
@@ -149,6 +152,7 @@ String describeAdvisoryDeadline(AdvisoryProposal p, int? observedAtHeight) {
   if (observedAtHeight == null) return 'Voting ends at block $deadline';
   final remaining = deadline - observedAtHeight;
   if (remaining <= 0) return 'Voting ended at block $deadline';
+  if (chainId != '888') return 'Voting ends at block $deadline';
   final eta = formatApproxDuration(chainBlockInterval * remaining);
   return 'Voting ends at block $deadline (about $eta from now)';
 }
