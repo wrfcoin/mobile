@@ -173,11 +173,30 @@ void main() {
     test('deadline: block plus an estimate at 77 s per block', () {
       // 28148 - 27412 = 736 blocks * 77 s = 56672 s = 15 h 44 min.
       expect(
-        describeAdvisoryDeadline(p, 27412),
+        describeAdvisoryDeadline(p, 27412, chainId: '888'),
         'Voting ends at block 28148 (about 15 h 44 min from now)',
       );
-      expect(describeAdvisoryDeadline(p, null), 'Voting ends at block 28148');
-      expect(describeAdvisoryDeadline(p, 28200), 'Voting ended at block 28148');
+      expect(
+        describeAdvisoryDeadline(p, null, chainId: '888'),
+        'Voting ends at block 28148',
+      );
+      expect(
+        describeAdvisoryDeadline(p, 28200, chainId: '888'),
+        'Voting ended at block 28148',
+      );
+    });
+
+    test('other chains show the height without a testnet estimate', () {
+      for (final id in ['111', '777', '']) {
+        expect(
+          describeAdvisoryDeadline(p, 27412, chainId: id),
+          'Voting ends at block 28148',
+        );
+        expect(
+          describeAdvisoryDeadline(p, 28148, chainId: id),
+          'Voting ended at block 28148',
+        );
+      }
     });
 
     test('a decided proposal names the block it was decided at', () {
@@ -187,7 +206,7 @@ void main() {
         'finalized_at_block': 28149,
       });
       expect(
-        describeAdvisoryDeadline(decided, 28200),
+        describeAdvisoryDeadline(decided, 28200, chainId: '111'),
         'Decided at block 28149',
       );
     });

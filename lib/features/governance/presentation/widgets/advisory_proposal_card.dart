@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/network/app_network.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/models/advisory_proposal.dart';
 
@@ -68,7 +69,11 @@ class AdvisoryProposalCard extends StatelessWidget {
               AdvisoryVoteSummary(proposal: p),
               const SizedBox(height: 6),
               Text(
-                describeAdvisoryDeadline(p, observedAtHeight),
+                describeAdvisoryDeadline(
+                  p,
+                  observedAtHeight,
+                  chainId: AppNetwork.active.chainId,
+                ),
                 style: const TextStyle(
                   color: AppColors.textSecondary,
                   fontSize: 12,
