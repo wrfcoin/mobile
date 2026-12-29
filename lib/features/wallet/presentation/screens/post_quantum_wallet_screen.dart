@@ -7,6 +7,7 @@ import '../../../../core/widgets/app_snackbars.dart';
 import '../../../../services/crypto/key_manager.dart';
 import '../../../../services/crypto/pq_hybrid.dart';
 import '../../data/models/tagged_key_status.dart';
+import '../../data/repositories/wallet_repository_impl.dart';
 import '../../domain/pq_upgrade_notice.dart';
 import '../providers/pq_signing_provider.dart';
 import '../providers/wallet_provider.dart';
@@ -35,7 +36,13 @@ class _PostQuantumWalletScreenState
     setState(() => _upgrading = true);
     HybridPqAccount? account;
     ClassicalFallbackReservation? reservation;
+    KeyManager? capturedKeyManager;
     try {
+      // Capture dependencies once before any async gap so a delayed refusal
+      // can still retire its own reservation after this widget is disposed.
+      final keyManager = ref.read(keyManagerProvider);
+      capturedKeyManager = keyManager;
+      final walletRepo = ref.read(walletRepositoryProvider);
       // The upgrade cannot be undone, so ask again now: a station may have been
       // added since this screen opened.
       final owns = await ref.refresh(pqUpgradeOwnsStationProvider.future);
@@ -45,7 +52,6 @@ class _PostQuantumWalletScreenState
           'Nothing was sent. The upgrade waits for station owners.',
         );
       }
-      final keyManager = ref.read(keyManagerProvider);
       if (!await keyManager.canSignTransactions()) {
         throw const ValidationFailure(
           'This legacy wallet is receive-only. Import its recovery phrase before upgrading.',
@@ -77,18 +83,26 @@ class _PostQuantumWalletScreenState
       }
       if (!mounted) return;
       reservation = await keyManager.reserveClassicalFallback(address);
-      if (!mounted) return;
+      if (!mounted) {
+        // Screen closed before POST went out: retire our own unused claim.
+        await keyManager.clearClassicalFallbackBlockOnDefiniteRefusal(
+          reservation,
+        );
+        return;
+      }
       // PqUpgradeNotices only calls onUpgrade for an account with no station,
       // after every required tick, and the station check above just passed.
-      final receipt = await ref
-          .read(walletProvider.notifier)
-          .submitTaggedKeyUpgrade(
-            address: address,
-            account: account,
-            stationOwnerAcknowledged: true,
-            allowlistAcknowledged: true,
-            nodeBondAcknowledged: true,
-          );
+      final result = await walletRepo.submitTaggedKeyUpgrade(
+        address: address,
+        account: account,
+        stationOwnerAcknowledged: true,
+        allowlistAcknowledged: true,
+        nodeBondAcknowledged: true,
+      );
+      final receipt = result.fold(
+        (failure) => throw failure,
+        (data) => data,
+      );
       final hash = _extractHash(receipt);
       if (mounted) {
         setState(() => _submittedHash = hash ?? 'submitted');
@@ -97,10 +111,11 @@ class _PostQuantumWalletScreenState
       }
     } catch (e) {
       var holdReleased = false;
-      if (reservation != null && isDefinitePqUpgradeRefusal(e)) {
+      if (reservation != null &&
+          capturedKeyManager != null &&
+          isDefinitePqUpgradeRefusal(e)) {
         try {
-          holdReleased = await ref
-              .read(keyManagerProvider)
+          holdReleased = await capturedKeyManager
               .clearClassicalFallbackBlockOnDefiniteRefusal(reservation);
         } catch (_) {
           holdReleased = false;

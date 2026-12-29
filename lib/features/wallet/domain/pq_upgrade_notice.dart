@@ -21,13 +21,11 @@ const String pqUpgradeGuardOwnerError =
     'weather station or is named on a pending station recovery. Nothing was '
     'changed; keep using this wallet as it is.';
 
-/// Plain-language refusal when this request was refused with 409, but an
-/// earlier upgrade request is still unanswered so the hold stays active.
+/// Plain-language refusal when this request was refused with 409, but the
+/// local hold stays in place pending a fresh signing-mode check.
 const String pqUpgradeGuardOwnerHoldRetainedError =
-    'This upgrade request was refused because this wallet owns a weather '
-    'station or is named on a pending station recovery, but an earlier upgrade '
-    'request is still unanswered, so this wallet stays paused for normal '
-    'sending.';
+    'This upgrade request was refused. Before you send again, the app checks '
+    'which kind of signing this wallet uses.';
 
 /// Plain-language wording when an owner-upgrade refusal does not release the
 /// local fallback hold (no "Nothing was changed" claim).

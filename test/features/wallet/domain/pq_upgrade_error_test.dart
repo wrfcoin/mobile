@@ -136,7 +136,7 @@ _pumpRealPathScreen(
   WidgetTester tester, {
   required Interceptor interceptor,
   Map<String, String>? backing,
-  bool priorAmbiguousHold = false,
+  bool seedClassical = true,
 }) async {
   final derived = await WalletSetupService().importFromMnemonic(_mnemonic);
   final store = backing ?? <String, String>{};
@@ -149,9 +149,8 @@ _pumpRealPathScreen(
     client: FakeLocalAuthClient(authenticateResult: true),
   );
   final keyManager = KeyManager(biometric: biometric, storage: storage);
-  await keyManager.recordSigningMode(derived.address, classical: true);
-  if (priorAmbiguousHold) {
-    await keyManager.blockClassicalFallback(derived.address);
+  if (seedClassical) {
+    await keyManager.recordSigningMode(derived.address, classical: true);
   }
 
   final dio = Dio(BaseOptions(baseUrl: 'https://test.invalid'));
@@ -187,18 +186,21 @@ _pumpRealPathScreen(
   return (keyManager: keyManager, address: derived.address, backing: store);
 }
 
-Future<void> _submitUpgrade(WidgetTester tester) async {
-  await tester.ensureVisible(find.byKey(PqUpgradeNotices.allowlistTickKey));
+Future<void> _submitUpgrade(WidgetTester tester, {Finder? within}) async {
+  Finder findIn(Key key) => within == null
+      ? find.byKey(key)
+      : find.descendant(of: within, matching: find.byKey(key));
+  await tester.ensureVisible(findIn(PqUpgradeNotices.allowlistTickKey));
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(PqUpgradeNotices.allowlistTickKey));
+  await tester.tap(findIn(PqUpgradeNotices.allowlistTickKey));
   await tester.pumpAndSettle();
-  await tester.ensureVisible(find.byKey(PqUpgradeNotices.nodeBondTickKey));
+  await tester.ensureVisible(findIn(PqUpgradeNotices.nodeBondTickKey));
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(PqUpgradeNotices.nodeBondTickKey));
+  await tester.tap(findIn(PqUpgradeNotices.nodeBondTickKey));
   await tester.pumpAndSettle();
-  await tester.ensureVisible(find.byKey(PqUpgradeNotices.upgradeButtonKey));
+  await tester.ensureVisible(findIn(PqUpgradeNotices.upgradeButtonKey));
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(PqUpgradeNotices.upgradeButtonKey));
+  await tester.tap(findIn(PqUpgradeNotices.upgradeButtonKey));
   await tester.pumpAndSettle();
 }
 
@@ -286,7 +288,55 @@ void main() {
   );
 
   testWidgets(
-    'earlier hold or fresh-manager restart after lost reply keeps hold and warns wallet stays paused',
+    'delayed 409 after leaving the screen still releases the hold via captured manager',
+    (tester) async {
+      final derived = await WalletSetupService().importFromMnemonic(_mnemonic);
+      final postGate = Completer<void>();
+      final ctx = await _pumpRealPathScreen(
+        tester,
+        interceptor: _interceptorFor(
+          address: derived.address,
+          onPost: (o, h) {
+            postGate.future.then((_) {
+              h.reject(
+                _badResponse(
+                  o,
+                  409,
+                  _realCore4Envelope(
+                    code: 'TAGGED_KEY_UPGRADE_STATION_OWNER',
+                    message:
+                        'this upgrade would disable signing for registered station owner actions',
+                  ),
+                ),
+              );
+            });
+          },
+        ),
+      );
+      await _submitUpgrade(tester);
+      expect(
+        await ctx.keyManager.permitsClassicalFallback(ctx.address),
+        isFalse,
+      );
+
+      // Dispose the screen before the 409 reply arrives.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+
+      postGate.complete();
+      await tester.pumpAndSettle();
+
+      expect(await ctx.keyManager.permitsClassicalFallback(ctx.address), isTrue);
+      final restarted = KeyManager(
+        biometric: BiometricService(client: FakeLocalAuthClient()),
+        storage: _DelayedStorage(ctx.backing),
+      );
+      expect(await restarted.permitsClassicalFallback(ctx.address), isTrue);
+    },
+  );
+
+  testWidgets(
+    'fresh-manager restart after lost reply keeps hold and uses neutral wording',
     (tester) async {
       final derived = await WalletSetupService().importFromMnemonic(_mnemonic);
       final backing = <String, String>{};
@@ -310,7 +360,6 @@ void main() {
       );
       expect(find.textContaining('Nothing was changed'), findsNothing);
 
-      // Simulate restart with a brand-new widget tree & KeyManager over the same storage.
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       final restarted = await _pumpRealPathScreen(
@@ -341,7 +390,134 @@ void main() {
         isFalse,
       );
       expect(find.text(pqUpgradeGuardOwnerHoldRetainedError), findsOneWidget);
+      expect(find.textContaining('earlier upgrade'), findsNothing);
       expect(find.textContaining('Nothing was changed'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'real two-screen widget test: both refused releases hold; one refused + one lost keeps hold',
+    (tester) async {
+      final derived = await WalletSetupService().importFromMnemonic(_mnemonic);
+      for (final loseSecond in [false, true]) {
+        final backing = <String, String>{};
+        backing['wrf_address'] = derived.address;
+        backing['wrf_private_key'] = derived.privateKey;
+        backing['wrf_mnemonic'] = _mnemonic;
+        backing['wrf_key_scheme'] = KeyManager.canonicalKeyScheme;
+        final storage = _DelayedStorage(backing);
+        final biometric = BiometricService(
+          client: FakeLocalAuthClient(authenticateResult: true),
+        );
+        final km = KeyManager(biometric: biometric, storage: storage);
+        await km.recordSigningMode(derived.address, classical: true);
+
+        final completers = <Completer<void>>[];
+        final dio = Dio(BaseOptions(baseUrl: 'https://test.invalid'));
+        dio.interceptors.add(
+          _interceptorFor(
+            address: derived.address,
+            onPost: (o, h) {
+              final c = Completer<void>();
+              completers.add(c);
+              final idx = completers.length - 1;
+              c.future.then((_) {
+                if (loseSecond && idx == 1) {
+                  h.reject(
+                    DioException(
+                      requestOptions: o,
+                      type: DioExceptionType.connectionError,
+                    ),
+                  );
+                } else {
+                  h.reject(
+                    _badResponse(
+                      o,
+                      409,
+                      _realCore4Envelope(
+                        code: 'TAGGED_KEY_UPGRADE_STATION_OWNER',
+                        message: 'station owner',
+                      ),
+                    ),
+                  );
+                }
+              });
+            },
+          ),
+        );
+        final repo = WalletRepositoryImpl(WalletRemoteDataSource(dio));
+        final status = TaggedKeyStatus(
+          address: derived.address,
+          nextHeight: 62205,
+          featureActiveAtNextHeight: true,
+          nextNonce: 0,
+          generation: 0,
+          upgraded: false,
+          classicalDisabled: false,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              walletRepositoryProvider.overrideWithValue(repo),
+              biometricServiceProvider.overrideWithValue(biometric),
+              keyManagerProvider.overrideWithValue(km),
+              walletProvider.overrideWith(
+                () => _FixedWalletNotifier(derived.address),
+              ),
+              taggedKeyStatusProvider.overrideWith((_) => Future.value(status)),
+              pqUpgradeOwnsStationProvider.overrideWith(
+                (_) => Future.value(false),
+              ),
+            ],
+            child: const MaterialApp(
+              home: Row(
+                children: [
+                  Expanded(
+                    child: PostQuantumWalletScreen(key: Key('screen-a')),
+                  ),
+                  Expanded(
+                    child: PostQuantumWalletScreen(key: Key('screen-b')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await _submitUpgrade(tester, within: find.byKey(const Key('screen-a')));
+        await _submitUpgrade(tester, within: find.byKey(const Key('screen-b')));
+        expect(completers.length, 2);
+
+        completers[0].complete();
+        await tester.pumpAndSettle();
+        // While B is still in flight, hold MUST remain active.
+        expect(await km.permitsClassicalFallback(derived.address), isFalse);
+
+        completers[1].complete();
+        await tester.pumpAndSettle();
+
+        final restarted = KeyManager(
+          biometric: BiometricService(client: FakeLocalAuthClient()),
+          storage: _DelayedStorage(backing),
+        );
+        if (loseSecond) {
+          expect(await km.permitsClassicalFallback(derived.address), isFalse);
+          expect(
+            await restarted.permitsClassicalFallback(derived.address),
+            isFalse,
+          );
+        } else {
+          expect(await km.permitsClassicalFallback(derived.address), isTrue);
+          expect(
+            await restarted.permitsClassicalFallback(derived.address),
+            isTrue,
+          );
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      }
     },
   );
 
@@ -362,7 +538,11 @@ void main() {
     (
       name: 'top-level code without nested error.code keeps marker',
       status: 409,
-      body: {'ok': false, 'code': 'TAGGED_KEY_UPGRADE_STATION_OWNER', 'message': 'flat'},
+      body: {
+        'ok': false,
+        'code': 'TAGGED_KEY_UPGRADE_STATION_OWNER',
+        'message': 'flat',
+      },
     ),
     (
       name: 'missing ok field keeps marker',
@@ -503,99 +683,105 @@ void main() {
     },
   );
 
-  test(
-    'two overlapping reserves with delayed read keep the marker in both completion orders',
-    () async {
+  test('both refused in both orders allow sending again including after restart', () async {
+    for (final reverseOrder in [false, true]) {
       const addr = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
       final backing = <String, String>{};
-      final storage = _DelayedStorage(backing);
       final km = KeyManager(
         biometric: BiometricService(client: FakeLocalAuthClient()),
-        storage: storage,
+        storage: _DelayedStorage(backing),
       );
       await km.recordSigningMode(addr, classical: true);
 
-      final firstReadGate = Completer<void>();
-      var reads = 0;
-      storage.onRead = (k, v) async {
-        if (k.endsWith(':upgrade') && reads++ == 0) {
-          await firstReadGate.future;
-        }
-        return v;
-      };
+      final resA = await km.reserveClassicalFallback(addr);
+      final resB = await km.reserveClassicalFallback(addr);
+      final first = reverseOrder ? resB : resA;
+      final second = reverseOrder ? resA : resB;
 
-      final futureA = km.reserveClassicalFallback(addr);
-      final futureB = km.reserveClassicalFallback(addr);
-      firstReadGate.complete();
-      final resA = await futureA;
-      final resB = await futureB;
-
-      // Order 1: A gets refused first, B loses reply.
       expect(
-        await km.clearClassicalFallbackBlockOnDefiniteRefusal(resA),
+        await km.clearClassicalFallbackBlockOnDefiniteRefusal(first),
         isFalse,
       );
       expect(await km.permitsClassicalFallback(addr), isFalse);
       expect(
-        await km.clearClassicalFallbackBlockOnDefiniteRefusal(resB),
-        isFalse,
-      );
-      expect(await km.permitsClassicalFallback(addr), isFalse);
-      expect(
-        backing.entries.any((e) => e.key.endsWith(':upgrade')),
+        await km.clearClassicalFallbackBlockOnDefiniteRefusal(second),
         isTrue,
       );
-    },
-  );
+      expect(await km.permitsClassicalFallback(addr), isTrue);
 
-  test(
-    'overlapping reserve keeps marker even when second completes before first is cleared',
-    () async {
-      const addr = '0xdddddddddddddddddddddddddddddddddddddddd';
-      final backing = <String, String>{};
-      final storage = _DelayedStorage(backing);
-      final km = KeyManager(
+      final restarted = KeyManager(
         biometric: BiometricService(client: FakeLocalAuthClient()),
-        storage: storage,
+        storage: _DelayedStorage(backing),
       );
-      await km.recordSigningMode(addr, classical: true);
+      expect(await restarted.permitsClassicalFallback(addr), isTrue);
+    }
+  });
 
-      final gate = Completer<void>();
-      var paused = false;
-      storage.onRead = (k, v) async {
-        if (k.endsWith(':upgrade') && !paused) {
-          paused = true;
-          await gate.future;
-        }
-        return v;
-      };
+  test('one refused and one lost stays paused including after restart', () async {
+    const addr = '0x1111111111111111111111111111111111111111';
+    final backing = <String, String>{};
+    final km = KeyManager(
+      biometric: BiometricService(client: FakeLocalAuthClient()),
+      storage: _DelayedStorage(backing),
+    );
+    await km.recordSigningMode(addr, classical: true);
 
-      final futureA = km.reserveClassicalFallback(addr);
-      final futureB = km.reserveClassicalFallback(addr);
-      gate.complete();
-      final resA = await futureA;
-      final resB = await futureB;
+    final resA = await km.reserveClassicalFallback(addr);
+    await km.reserveClassicalFallback(addr); // lost reply, never cleared
 
-      // Order 2: B gets refused first, A loses reply.
-      expect(
-        await km.clearClassicalFallbackBlockOnDefiniteRefusal(resB),
-        isFalse,
-      );
-      expect(await km.permitsClassicalFallback(addr), isFalse);
-      expect(
-        await km.clearClassicalFallbackBlockOnDefiniteRefusal(resA),
-        isFalse,
-      );
-      expect(await km.permitsClassicalFallback(addr), isFalse);
-      expect(
-        backing.entries.any((e) => e.key.endsWith(':upgrade')),
-        isTrue,
-      );
-    },
-  );
+    expect(
+      await km.clearClassicalFallbackBlockOnDefiniteRefusal(resA),
+      isFalse,
+    );
+    expect(await km.permitsClassicalFallback(addr), isFalse);
+
+    final restarted = KeyManager(
+      biometric: BiometricService(client: FakeLocalAuthClient()),
+      storage: _DelayedStorage(backing),
+    );
+    expect(await restarted.permitsClassicalFallback(addr), isFalse);
+  });
+
+  test('older unidentified legacy seen marker stays a hold', () async {
+    const addr = '0x2222222222222222222222222222222222222222';
+    final backing = <String, String>{
+      'wrf_signing_v1:${AppNetwork.active.networkId}:${AppNetwork.active.chainId}:$addr':
+          'classical',
+      'wrf_signing_v1:${AppNetwork.active.networkId}:${AppNetwork.active.chainId}:$addr:upgrade':
+          'seen',
+    };
+    final km = KeyManager(
+      biometric: BiometricService(client: FakeLocalAuthClient()),
+      storage: _DelayedStorage(backing),
+    );
+    final res = await km.reserveClassicalFallback(addr);
+    expect(
+      await km.clearClassicalFallbackBlockOnDefiniteRefusal(res),
+      isFalse,
+    );
+    expect(await km.permitsClassicalFallback(addr), isFalse);
+  });
+
+  test('failed reserve write retires its own claim so sending remains allowed', () async {
+    const addr = '0x3333333333333333333333333333333333333333';
+    final backing = <String, String>{};
+    final storage = _DelayedStorage(backing);
+    final km = KeyManager(
+      biometric: BiometricService(client: FakeLocalAuthClient()),
+      storage: storage,
+    );
+    await km.recordSigningMode(addr, classical: true);
+
+    storage.onWrite = (k, v) async {
+      if (k.endsWith(':upgrade')) throw Exception('disk full');
+    };
+    await expectLater(km.reserveClassicalFallback(addr), throwsException);
+    storage.onWrite = null;
+    expect(await km.permitsClassicalFallback(addr), isTrue);
+  });
 
   test(
-    'upgrade observation during delayed delete keeps durable upgraded marker',
+    'observation racing delayed delete writes separate durable upgraded key so kill in gap stays blocked',
     () async {
       const addr = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
       final backing = <String, String>{};
@@ -619,21 +805,20 @@ void main() {
       final clearFuture = km.clearClassicalFallbackBlockOnDefiniteRefusal(res);
       await deleteStarted.future;
 
-      // Observation arrives while durable delete is paused in flight.
-      final observeFuture = km.recordSigningMode(addr, classical: false);
-      allowDeleteFinish.complete();
-
-      expect(await clearFuture, isFalse);
-      await observeFuture;
-      expect(await km.permitsClassicalFallback(addr), isFalse);
+      // Observation writes dedicated :upgraded key durably before delete completes.
+      await km.recordSigningMode(addr, classical: false);
       expect(
         backing.entries.any(
-          (e) => e.key.endsWith(':upgrade') && e.value == 'upgraded',
+          (e) => e.key.endsWith(':upgraded') && e.value == '1',
         ),
         isTrue,
       );
 
-      // Fresh manager after restart still sees permanent hold.
+      // Even if the delete finishes and process dies immediately after, restart stays blocked.
+      allowDeleteFinish.complete();
+      expect(await clearFuture, isFalse);
+      expect(await km.permitsClassicalFallback(addr), isFalse);
+
       final restarted = KeyManager(
         biometric: BiometricService(client: FakeLocalAuthClient()),
         storage: _DelayedStorage(backing),
