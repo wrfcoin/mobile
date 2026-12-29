@@ -1,8 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'dart:async';
-import 'dart:math';
-
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/network/app_network.dart';
@@ -37,20 +34,6 @@ final keyManagerProvider = Provider<KeyManager>((ref) {
 final keyValueStorageProvider = Provider<KeyValueStorage>((ref) {
   return const SecureKeyValueStorage();
 });
-
-/// Opaque reservation handle scoping a classical-fallback hold release to the
-/// original network, account, and random attempt ID.
-class ClassicalFallbackReservation {
-  final String key;
-  final String address;
-  final String attemptId;
-
-  const ClassicalFallbackReservation._({
-    required this.key,
-    required this.address,
-    required this.attemptId,
-  });
-}
 
 class KeyManager {
   final BiometricService _biometric;
@@ -265,230 +248,50 @@ class KeyManager {
     return login.toLowerCase() == address.toLowerCase() ? null : login;
   }
 
-  static const String _pendingPrefix = 'pending:';
-  static final Random _idRandom = Random.secure();
-
-  final _fallbackLocks = <String, Future<void>>{};
   final _fallbackBlocked = <String>{};
-  final _permanentUpgrade = <String>{};
-  final _inFlightClaims = <String, Set<String>>{};
 
   String _signingHistoryKey(String address) {
     final network = AppNetwork.active;
     return 'wrf_signing_v1:${network.networkId}:${network.chainId}:${address.trim().toLowerCase()}';
   }
 
-  String _newAttemptId() {
-    final bytes = List<int>.generate(16, (_) => _idRandom.nextInt(256));
-    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-  }
-
-  /// Parses a `'pending:<id1>,<id2>,...'` marker into its set of attempt IDs.
-  /// Returns null for any older unidentified marker (e.g. legacy `'seen'`),
-  /// `'upgraded'`, or corrupt value — those remain a hold indefinitely.
-  Set<String>? _parsePendingIds(String marker) {
-    if (!marker.startsWith(_pendingPrefix)) return null;
-    final body = marker.substring(_pendingPrefix.length);
-    if (body.isEmpty) return null;
-    final ids = body.split(',').where((id) => id.isNotEmpty).toSet();
-    return ids.isEmpty ? null : ids;
-  }
-
-  String _encodePendingIds(Set<String> ids) {
-    final sorted = ids.toList()..sort();
-    return '$_pendingPrefix${sorted.join(',')}';
-  }
-
-  Future<T> _withFallbackLock<T>(String key, Future<T> Function() action) {
-    final prev = _fallbackLocks[key];
-    final next = Completer<void>();
-    _fallbackLocks[key] = next.future;
-    return () async {
-      if (prev != null) {
-        await prev;
-      }
-      try {
-        return await action();
-      } finally {
-        next.complete();
-        if (identical(_fallbackLocks[key], next.future)) {
-          _fallbackLocks.remove(key);
-        }
-      }
-    }();
-  }
-
   /// Independent markers keep a late classical response from undoing an
-  /// upgrade. An observed upgrade writes a dedicated `$key:upgraded` key that
-  /// refusal cleanup never deletes, so a kill or race during deletion can
-  /// never erase an observed upgrade. No secret, public key or server response
-  /// is persisted here.
+  /// upgrade. No secret, public key or server response is persisted here.
   Future<void> recordSigningMode(
     String address, {
     required bool classical,
   }) async {
     final key = _signingHistoryKey(address);
-    if (!classical) {
-      // Mark permanently upgraded synchronously and write the dedicated
-      // `$key:upgraded` key immediately (never deleted by refusal cleanup).
-      _permanentUpgrade.add(key);
+    try {
+      if (!classical) {
+        await blockClassicalFallback(address);
+      } else if (await _storage.read(key: key) == null) {
+        await _storage.write(key: key, value: 'classical');
+      }
+    } catch (_) {
+      // A live response still works. Never use uncertain local evidence.
       _fallbackBlocked.add(key);
-      try {
-        await _storage.write(key: '$key:upgraded', value: '1');
-      } catch (_) {
-        // In-memory permanent block remains set.
-      }
-      return;
     }
-    return _withFallbackLock(key, () async {
-      try {
-        if (await _storage.read(key: key) == null) {
-          await _storage.write(key: key, value: 'classical');
-        }
-      } catch (_) {
-        // A live response still works. Never use uncertain local evidence.
-        _fallbackBlocked.add(key);
-      }
-    });
   }
 
   /// Reserve before submitting an upgrade, including when the reply is lost.
-  /// Persists a random attempt ID in the per-(network, account) pending set.
-  /// Older unidentified markers (e.g. legacy `'seen'`) are left intact and
-  /// remain a hold. If the reserve write fails, no POST is sent, so this
-  /// attempt retires its own ID.
-  Future<ClassicalFallbackReservation> reserveClassicalFallback(
-    String address,
-  ) {
-    final key = _signingHistoryKey(address);
-    final attemptId = _newAttemptId();
-    _inFlightClaims.putIfAbsent(key, () => <String>{}).add(attemptId);
-    _fallbackBlocked.add(key);
-    return _withFallbackLock(key, () async {
-      String? priorMarker;
-      try {
-        priorMarker = await _storage.read(key: '$key:upgrade');
-      } catch (_) {
-        // Keep hold on unreadable state; no POST will be sent.
-        rethrow;
-      }
-      // Older unidentified markers (e.g. legacy 'seen') stay a hold and are
-      // never rewritten into a removable pending set.
-      final String nextValue;
-      if (_permanentUpgrade.contains(key) || priorMarker == 'upgraded') {
-        nextValue = 'upgraded';
-      } else if (priorMarker == null) {
-        nextValue = _encodePendingIds({attemptId});
-      } else {
-        final existing = _parsePendingIds(priorMarker);
-        nextValue = existing == null
-            ? priorMarker
-            : _encodePendingIds({...existing, attemptId});
-      }
-      try {
-        await _storage.write(key: '$key:upgrade', value: nextValue);
-      } catch (_) {
-        // No POST went out: retire this attempt's own claim. Only lift the
-        // in-memory block if nothing else holds this key.
-        final claims = _inFlightClaims[key];
-        claims?.remove(attemptId);
-        if ((claims == null || claims.isEmpty) &&
-            priorMarker == null &&
-            !_permanentUpgrade.contains(key)) {
-          _inFlightClaims.remove(key);
-          _fallbackBlocked.remove(key);
-        }
-        rethrow;
-      }
-      return ClassicalFallbackReservation._(
-        key: key,
-        address: address,
-        attemptId: attemptId,
-      );
-    });
-  }
-
-  /// Reserve before submitting an upgrade without returning a release handle.
   Future<void> blockClassicalFallback(String address) async {
-    await reserveClassicalFallback(address);
-  }
-
-  /// Retires exactly [reservation]'s attempt ID after a proven 409 refusal.
-  /// Lifts the hold only when the persisted pending set becomes empty, no
-  /// sibling claim is in flight, no older unidentified marker exists, and no
-  /// observed upgrade exists (neither in memory nor in `$key:upgraded`).
-  /// Never touches `$key:upgraded`.
-  Future<bool> clearClassicalFallbackBlockOnDefiniteRefusal(
-    ClassicalFallbackReservation reservation,
-  ) {
-    final key = reservation.key;
-    return _withFallbackLock(key, () async {
-      if (_signingHistoryKey(reservation.address) != key) return false;
-      if (_permanentUpgrade.contains(key)) return false;
-      String? upgraded;
-      try {
-        upgraded = await _storage.read(key: '$key:upgraded');
-      } catch (_) {
-        return false;
-      }
-      if (upgraded != null) {
-        _permanentUpgrade.add(key);
-        return false;
-      }
-      String? marker;
-      try {
-        marker = await _storage.read(key: '$key:upgrade');
-      } catch (_) {
-        return false;
-      }
-      if (marker == null) return false;
-      final ids = _parsePendingIds(marker);
-      // Older unidentified marker (e.g. legacy 'seen') or 'upgraded' stays a hold.
-      if (ids == null || !ids.contains(reservation.attemptId)) return false;
-      ids.remove(reservation.attemptId);
-      final claims = _inFlightClaims[key];
-      claims?.remove(reservation.attemptId);
-      if (claims != null && claims.isEmpty) {
-        _inFlightClaims.remove(key);
-      }
-      if (ids.isNotEmpty) {
-        try {
-          await _storage.write(
-            key: '$key:upgrade',
-            value: _encodePendingIds(ids),
-          );
-        } catch (_) {
-          return false;
-        }
-        return false;
-      }
-      if ((_inFlightClaims[key]?.isNotEmpty ?? false) ||
-          _permanentUpgrade.contains(key) ||
-          _signingHistoryKey(reservation.address) != key) {
-        return false;
-      }
-      try {
-        await _storage.write(key: '$key:upgrade', value: null);
-      } catch (_) {
-        return false;
-      }
-      if (_permanentUpgrade.contains(key) ||
-          (_inFlightClaims[key]?.isNotEmpty ?? false) ||
-          _signingHistoryKey(reservation.address) != key) {
-        return false;
-      }
-      _fallbackBlocked.remove(key);
-      return true;
-    });
+    final key = _signingHistoryKey(address);
+    _fallbackBlocked.add(key);
+    try {
+      await _storage.write(key: '$key:upgrade', value: 'seen');
+    } catch (_) {
+      // If the deny marker failed, invalidate any previous positive evidence.
+      await _storage.write(key: key, value: null);
+      rethrow;
+    }
   }
 
   Future<bool> permitsClassicalFallback(String address) async {
     final key = _signingHistoryKey(address);
     try {
       return await _storage.read(key: key) == 'classical' &&
-          await _storage.read(key: '$key:upgraded') == null &&
           await _storage.read(key: '$key:upgrade') == null &&
-          !_permanentUpgrade.contains(key) &&
           !_fallbackBlocked.contains(key) &&
           _signingHistoryKey(address) == key;
     } catch (_) {
@@ -514,12 +317,6 @@ class KeyManager {
   /// ledger lives in a separate namespace and is not touched, so wipe +
   /// re-import cannot reset the login cap or a 429 lock (mobile#313).
   Future<void> deleteAll() async {
-    while (_fallbackLocks.isNotEmpty) {
-      await Future.wait(List<Future<void>>.of(_fallbackLocks.values));
-    }
-    _fallbackBlocked.clear();
-    _permanentUpgrade.clear();
-    _inFlightClaims.clear();
     await _storage.deleteAll();
   }
 

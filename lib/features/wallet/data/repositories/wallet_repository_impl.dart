@@ -164,7 +164,7 @@ class WalletRepositoryImpl implements WalletRepository {
         PqUpgradeRefusalFailure(
           code: e.code,
           statusCode: e.statusCode,
-          message: mapPqUpgradeRefusalCode(e.code),
+          message: pqUpgradeGuardOwnerError,
         ),
       );
     } on DioException catch (e) {

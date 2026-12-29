@@ -63,7 +63,7 @@ class DioErrorMapper {
     // That is a lasting deployment gap, not a transient fault, so a retry
     // never helps; surface it as "not available" rather than a server error.
     if (statusCode == 503 &&
-        extractCode(error) == core4ReaderCredentialUnconfigured) {
+        _extractCode(error) == core4ReaderCredentialUnconfigured) {
       return NotAvailableFailure(
         _extractMessage(error) ??
             'This feature is not available on this server yet.',
@@ -76,21 +76,15 @@ class DioErrorMapper {
       return const ServerFailure('Server error. Please try again later.');
     }
 
-    return ServerFailure(
-      fallbackMessage,
-      statusCode: statusCode,
-      code: extractCode(error),
-    );
+    return ServerFailure(fallbackMessage, statusCode: statusCode);
   }
 
-  /// Extracts a structured string `error.code` or top-level `code` without
-  /// inspecting message prose or converting non-strings.
-  static String? extractCode(DioException error) {
+  static String? _extractCode(DioException error) {
     final data = error.response?.data;
-    if (data is! Map) return null;
+    if (data is! Map<String, dynamic>) return null;
     final nested = data['error'];
     final value = (nested is Map ? nested['code'] : null) ?? data['code'];
-    return value is String && value.isNotEmpty ? value : null;
+    return value?.toString();
   }
 
   /// Extracts nested `error.code` only when the response body is a Map with

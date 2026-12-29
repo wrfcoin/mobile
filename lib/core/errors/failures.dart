@@ -1,23 +1,24 @@
 sealed class Failure {
   final String message;
   final int? statusCode;
-  final String? code;
 
-  const Failure(this.message, {this.statusCode, this.code});
+  const Failure(this.message, {this.statusCode});
 }
 
 class ServerFailure extends Failure {
-  const ServerFailure(super.message, {super.statusCode, super.code});
+  const ServerFailure(super.message, {super.statusCode});
 }
 
-/// A structured 409/422 refusal returned specifically by the upgrade POST.
-/// Never constructed from preflight GETs, timeouts, lost replies, or prose.
+/// A structured HTTP 409 `ok == false` nested `error.code` refusal returned
+/// specifically by the upgrade POST.
 class PqUpgradeRefusalFailure extends Failure {
+  final String code;
+
   const PqUpgradeRefusalFailure({
-    required String code,
+    required this.code,
     required int statusCode,
     required String message,
-  }) : super(message, statusCode: statusCode, code: code);
+  }) : super(message, statusCode: statusCode);
 }
 
 class NotAvailableFailure extends Failure {
