@@ -4,6 +4,7 @@ import 'package:fpdart/fpdart.dart';
 
 import '../../../../core/errors/dio_error_mapper.dart';
 import '../../../../core/errors/failures.dart';
+import '../../domain/pq_upgrade_notice.dart';
 import '../../domain/repositories/wallet_repository.dart';
 import '../../../../services/crypto/pq_hybrid.dart';
 import '../../../../services/crypto/signed_transfer.dart';
@@ -158,6 +159,14 @@ class WalletRepositoryImpl implements WalletRepository {
         nodeBondAcknowledged: nodeBondAcknowledged,
       );
       return Right(result);
+    } on TaggedKeyUpgradePostRefusedException catch (e) {
+      return Left(
+        PqUpgradeRefusalFailure(
+          code: e.code,
+          statusCode: e.statusCode,
+          message: mapPqUpgradeRefusalCode(e.code),
+        ),
+      );
     } on DioException catch (e) {
       return Left(DioErrorMapper.map(e));
     } on ArgumentError catch (e) {

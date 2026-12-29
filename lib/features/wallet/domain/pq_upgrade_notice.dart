@@ -40,27 +40,39 @@ const Set<String> definitePqUpgradeRefusalCodes = <String>{
   'SP_STATION_UPGRADED_RECIPIENT',
 };
 
-/// Returns true only when [error] is a non-5xx [Failure] carrying a known
-/// definite refusal code from the node.
+/// Returns true only when [error] is a typed [PqUpgradeRefusalFailure]
+/// produced by the upgrade POST itself with HTTP 409 or 422 and an allowlisted
+/// structured node refusal code. Never matches preflight GETs, null status,
+/// 408, 429, 5xx, timeouts, lost replies, or message prose.
 bool isDefinitePqUpgradeRefusal(Object error) {
-  if (error is! Failure || error is NetworkFailure) return false;
+  if (error is! PqUpgradeRefusalFailure) return false;
   final status = error.statusCode;
-  if (status != null && (status < 400 || status >= 500 || status == 429)) {
-    return false;
-  }
-  return definitePqUpgradeRefusalCodes.any(error.message.contains);
+  final code = error.code;
+  if (status != 409 && status != 422) return false;
+  return code != null && definitePqUpgradeRefusalCodes.contains(code);
 }
 
-/// Translate guard refusal codes into plain-language [Failure]s without
-/// exposing raw node error codes.
-Failure mapPqUpgradeFailure(Object error) {
-  final raw = error is Failure ? error.message : error.toString();
-  if (raw.contains('TAGGED_KEY_UPGRADE_STATION_OWNER') ||
-      raw.contains('SP_STATION_OWNER_UPGRADE_REFUSED')) {
-    return const ValidationFailure(pqUpgradeGuardOwnerError);
+/// Maps a known structured upgrade POST refusal code to plain language.
+/// Never echoes raw node error codes.
+String mapPqUpgradeRefusalCode(String code) {
+  if (code == 'TAGGED_KEY_UPGRADE_STATION_OWNER' ||
+      code == 'SP_STATION_OWNER_UPGRADE_REFUSED') {
+    return pqUpgradeGuardOwnerError;
   }
-  if (raw.contains('SP_STATION_UPGRADED_RECIPIENT')) {
-    return const ValidationFailure(pqUpgradeGuardRecipientError);
+  if (code == 'SP_STATION_UPGRADED_RECIPIENT') {
+    return pqUpgradeGuardRecipientError;
+  }
+  return 'The network refused this post-quantum upgrade. Nothing was changed.';
+}
+
+/// Returns a display-safe [Failure]. Only a typed [PqUpgradeRefusalFailure]
+/// (from a confirmed 409/422 upgrade POST refusal) produces "Nothing was
+/// changed" wording; all other failures pass through unchanged so uncertain
+/// outcomes never claim nothing changed.
+Failure mapPqUpgradeFailure(Object error) {
+  if (isDefinitePqUpgradeRefusal(error)) {
+    final refusal = error as PqUpgradeRefusalFailure;
+    return ValidationFailure(mapPqUpgradeRefusalCode(refusal.code!));
   }
   return error is Failure
       ? error

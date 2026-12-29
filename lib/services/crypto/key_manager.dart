@@ -35,6 +35,22 @@ final keyValueStorageProvider = Provider<KeyValueStorage>((ref) {
   return const SecureKeyValueStorage();
 });
 
+/// Opaque reservation handle scoping a classical-fallback hold release to the
+/// original network, account, and attempt.
+class ClassicalFallbackReservation {
+  final String key;
+  final String address;
+  final int attempt;
+  final bool hadPriorHold;
+
+  const ClassicalFallbackReservation._({
+    required this.key,
+    required this.address,
+    required this.attempt,
+    required this.hadPriorHold,
+  });
+}
+
 class KeyManager {
   final BiometricService _biometric;
   final KeyValueStorage _storage;
@@ -249,6 +265,9 @@ class KeyManager {
   }
 
   final _fallbackBlocked = <String>{};
+  final _permanentUpgrade = <String>{};
+  final _latestFallbackAttempt = <String, int>{};
+  int _fallbackAttemptSeq = 0;
 
   String _signingHistoryKey(String address) {
     final network = AppNetwork.active;
@@ -264,38 +283,84 @@ class KeyManager {
     final key = _signingHistoryKey(address);
     try {
       if (!classical) {
-        await blockClassicalFallback(address);
+        _permanentUpgrade.add(key);
+        _fallbackBlocked.add(key);
+        await _storage.write(key: '$key:upgrade', value: 'upgraded');
       } else if (await _storage.read(key: key) == null) {
         await _storage.write(key: key, value: 'classical');
       }
     } catch (_) {
       // A live response still works. Never use uncertain local evidence.
       _fallbackBlocked.add(key);
+      if (!classical) _permanentUpgrade.add(key);
     }
   }
 
   /// Reserve before submitting an upgrade, including when the reply is lost.
-  Future<void> blockClassicalFallback(String address) async {
+  /// Returns a handle scoped to the network, account, and attempt.
+  Future<ClassicalFallbackReservation> reserveClassicalFallback(
+    String address,
+  ) async {
     final key = _signingHistoryKey(address);
+    final attempt = ++_fallbackAttemptSeq;
+    _latestFallbackAttempt[key] = attempt;
+    String? priorMarker;
+    var priorUnreadable = false;
+    try {
+      priorMarker = await _storage.read(key: '$key:upgrade');
+    } catch (_) {
+      priorUnreadable = true;
+    }
+    final hadPriorHold =
+        priorUnreadable ||
+        priorMarker != null ||
+        _fallbackBlocked.contains(key) ||
+        _permanentUpgrade.contains(key);
     _fallbackBlocked.add(key);
     try {
-      await _storage.write(key: '$key:upgrade', value: 'seen');
+      await _storage.write(
+        key: '$key:upgrade',
+        value: _permanentUpgrade.contains(key) || priorMarker == 'upgraded'
+            ? 'upgraded'
+            : 'seen',
+      );
     } catch (_) {
       // If the deny marker failed, invalidate any previous positive evidence.
       await _storage.write(key: key, value: null);
       rethrow;
     }
+    return ClassicalFallbackReservation._(
+      key: key,
+      address: address,
+      attempt: attempt,
+      hadPriorHold: hadPriorHold,
+    );
   }
 
-  /// Clears the local upgrade deny marker ONLY after the node returns a
-  /// definite refusal code for the upgrade (never on timeout, lost reply, or
-  /// transient 5xx).
-  Future<void> clearClassicalFallbackBlockOnDefiniteRefusal(
-    String address,
+  /// Reserve before submitting an upgrade without returning a release handle.
+  Future<void> blockClassicalFallback(String address) async {
+    await reserveClassicalFallback(address);
+  }
+
+  /// Clears the local upgrade deny marker ONLY for the exact reservation
+  /// (same network, account, and latest attempt) when no prior hold or
+  /// observed upgrade exists. Never erases an older or newer hold.
+  Future<bool> clearClassicalFallbackBlockOnDefiniteRefusal(
+    ClassicalFallbackReservation reservation,
   ) async {
-    final key = _signingHistoryKey(address);
+    final key = reservation.key;
+    if (reservation.hadPriorHold) return false;
+    if (_signingHistoryKey(reservation.address) != key) return false;
+    if (_latestFallbackAttempt[key] != reservation.attempt) return false;
+    if (_permanentUpgrade.contains(key)) return false;
+    if (await _storage.read(key: '$key:upgrade') != 'seen') return false;
+    // Re-check after async read in case another attempt or network change raced.
+    if (_signingHistoryKey(reservation.address) != key) return false;
+    if (_latestFallbackAttempt[key] != reservation.attempt) return false;
+    if (_permanentUpgrade.contains(key)) return false;
     _fallbackBlocked.remove(key);
     await _storage.write(key: '$key:upgrade', value: null);
+    return true;
   }
 
   Future<bool> permitsClassicalFallback(String address) async {
