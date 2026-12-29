@@ -12,6 +12,61 @@
 /// (`stationOwnerAcknowledged: true`).
 library;
 
+import '../../../core/errors/failures.dart';
+
+/// Plain-language refusal when the owner-upgrade guard blocks a wallet that
+/// owns a station or is named on a pending recovery.
+const String pqUpgradeGuardOwnerError =
+    'This wallet cannot upgrade to post-quantum signing yet because it owns a '
+    'weather station or is named on a pending station recovery. Nothing was '
+    'changed; keep using this wallet as it is.';
+
+/// Plain-language refusal when a station or pending recovery targets an
+/// already-upgraded wallet.
+const String pqUpgradeGuardRecipientError =
+    'This wallet has already upgraded to post-quantum signing, so it cannot '
+    'receive a weather station or pending recovery right now. Use a wallet '
+    'that has not upgraded yet.';
+
+/// Definite node refusal codes for a `TaggedKeyUpgrade` submission.
+/// Only these codes prove the upgrade was NOT applied; never clear the local
+/// fallback deny marker on lost replies, timeouts, 429, or 5xx responses.
+const Set<String> definitePqUpgradeRefusalCodes = <String>{
+  'TAGGED_KEY_UPGRADE_STATION_OWNER',
+  'SP_STATION_OWNER_UPGRADE_REFUSED',
+  'SP_TAGGED_KEY_UPGRADE_INACTIVE',
+  'SP_TAGGED_KEY_UPGRADE_PAYLOAD_INVALID',
+  'SP_TAGGED_KEY_UPGRADE_AUTHORIZATION',
+  'SP_STATION_UPGRADED_RECIPIENT',
+};
+
+/// Returns true only when [error] is a non-5xx [Failure] carrying a known
+/// definite refusal code from the node.
+bool isDefinitePqUpgradeRefusal(Object error) {
+  if (error is! Failure || error is NetworkFailure) return false;
+  final status = error.statusCode;
+  if (status != null && (status < 400 || status >= 500 || status == 429)) {
+    return false;
+  }
+  return definitePqUpgradeRefusalCodes.any(error.message.contains);
+}
+
+/// Translate guard refusal codes into plain-language [Failure]s without
+/// exposing raw node error codes.
+Failure mapPqUpgradeFailure(Object error) {
+  final raw = error is Failure ? error.message : error.toString();
+  if (raw.contains('TAGGED_KEY_UPGRADE_STATION_OWNER') ||
+      raw.contains('SP_STATION_OWNER_UPGRADE_REFUSED')) {
+    return const ValidationFailure(pqUpgradeGuardOwnerError);
+  }
+  if (raw.contains('SP_STATION_UPGRADED_RECIPIENT')) {
+    return const ValidationFailure(pqUpgradeGuardRecipientError);
+  }
+  return error is Failure
+      ? error
+      : const ServerFailure('Unable to upgrade this wallet.');
+}
+
 /// Title of the notice saying what the upgrade does, shown to every account.
 const String pqUpgradeWhatItDoesTitle = 'What the upgrade does';
 

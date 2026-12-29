@@ -34,6 +34,7 @@ class _PostQuantumWalletScreenState
     if (_upgrading || _submittedHash != null) return;
     setState(() => _upgrading = true);
     HybridPqAccount? account;
+    String? reservedAddress;
     try {
       // The upgrade cannot be undone, so ask again now: a station may have been
       // added since this screen opened.
@@ -76,6 +77,7 @@ class _PostQuantumWalletScreenState
       }
       if (!mounted) return;
       await keyManager.blockClassicalFallback(address);
+      reservedAddress = address;
       if (!mounted) return;
       // PqUpgradeNotices only calls onUpgrade for an account with no station,
       // after every required tick, and the station check above just passed.
@@ -95,13 +97,13 @@ class _PostQuantumWalletScreenState
         ref.invalidate(walletProvider);
       }
     } catch (e) {
+      if (reservedAddress != null && isDefinitePqUpgradeRefusal(e)) {
+        await ref
+            .read(keyManagerProvider)
+            .clearClassicalFallbackBlockOnDefiniteRefusal(reservedAddress);
+      }
       if (mounted) {
-        AppSnackbars.error(
-          context,
-          e is Failure
-              ? e
-              : const ServerFailure('Unable to upgrade this wallet.'),
-        );
+        AppSnackbars.error(context, mapPqUpgradeFailure(e));
       }
     } finally {
       account?.destroy();

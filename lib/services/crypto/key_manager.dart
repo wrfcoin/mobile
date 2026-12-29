@@ -287,6 +287,17 @@ class KeyManager {
     }
   }
 
+  /// Clears the local upgrade deny marker ONLY after the node returns a
+  /// definite refusal code for the upgrade (never on timeout, lost reply, or
+  /// transient 5xx).
+  Future<void> clearClassicalFallbackBlockOnDefiniteRefusal(
+    String address,
+  ) async {
+    final key = _signingHistoryKey(address);
+    _fallbackBlocked.remove(key);
+    await _storage.write(key: '$key:upgrade', value: null);
+  }
+
   Future<bool> permitsClassicalFallback(String address) async {
     final key = _signingHistoryKey(address);
     try {
