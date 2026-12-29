@@ -195,6 +195,58 @@ in an app update **before** Cloudflare can start using it.
 6. Release with `WRFCOIN_TLS_PIN_SET=<new name>`. Remove a root only after
    every supported app version trusts the CA's replacement.
 
+### Replacing the trusted list before an authority is dropped
+
+Never remove a root in the same release that adds its replacement, and never
+edit an already-shipped entry in `tlsPinSets` in place. Use an overlap window:
+
+1. **Dual-trust release (T0 — before any server/CA switch).** Add the new
+   root(s) to `pinnable_ca_certificates.dart`, define a **new** set (e.g.
+   `cloudflare-universal-v2`) containing **both** the outgoing and incoming
+   roots, ship the app update, and verify the live chain against both sets.
+2. **Wait for old versions to drain (T1).** Track active app-version share
+   before retiring the outgoing CA at the edge. Any phone still running an old
+   binary trusts only the pin set baked into that binary.
+   - **Phones on old versions after a CA drop:** once `wrfcoin.com` serves a
+     chain anchored only to a root absent from `cloudflare-universal-v1`, old
+     apps **fail closed** (TLS handshake failure)
+     with no override, because `dio_adapter_native.dart` disables platform roots
+     (`SecurityContext(withTrustedRoots: false)`) and returns `false` from
+     `badCertificateCallback`. Do **not** add a runtime bypass or remote
+     unpinning kill-switch.
+   - **Recovery path for stranded old versions:** users must update the app
+     (store update or verified sideload APK). If an unexpected CA switch breaks
+     a large share of old installs, mitigate on the **server/edge** side (switch
+     the primary certificate back to a CA still present in `cloudflare-universal-v1`,
+     or promote a matching backup certificate) while accelerating the update
+     notice via out-of-band channels (website, release notes, store listing).
+3. **Prune outgoing root (T2).** Once the outgoing CA is retired and no
+   supported app version relies on it, ship a third set (e.g.
+   `cloudflare-universal-v3`) without the retired root. (For reference, the
+   earliest root expiry in `cloudflare-universal-v1` is ISRG Root X1 on
+   `2035-06-04`.)
+4. **Verify rollover tests.** Test separate expected memberships for each
+   supported pin set — unchanged `v1`, dual-trust overlap `v2`, and pruned `v3` —
+   and check the active set separately. (`test/services/api/certificate_pinning_test.dart`
+   currently equates `cloudflare-universal-v1` to the full 10-root catalog; when
+   adding a distinct root for `v2`, update those assertions to check each set's
+   exact membership separately alongside multi-CA accept, overlap-set accept,
+   backup-only accept/refuse, neither-match refuse, and expired-leaf refuse.)
+
+### Plain `Dio()` callers intentionally left unpinned
+
+Only `ApiClient` (`lib/services/api/api_client.dart`) talks to `wrfcoin.com`
+with wallet session headers and therefore uses `createPinnedAdapter()`. The
+remaining plain `Dio()` callers in `lib/` stay on platform roots so they do not
+break when talking to third-party or user-selected hosts:
+
+| Caller | Target host(s) | Why unpinned |
+|---|---|---|
+| `lib/services/storage/storage_gateway_client.dart:18` | Defaults `https://ipfs.io`, `https://arweave.net`; caller-supplied `ipfsGateways` / `arweaveGateways` | Public third-party gateways and caller-chosen hosts (not `wrfcoin.com`); uses the supplied `Dio` unchanged and adds no `Authorization` header itself (currently has no callers in `lib/`). Pinning it to `cloudflare-universal-v1` would break valid gateways on other CAs. If a `wrfcoin.com`-hosted gateway is added later, route it through `createPinnedAdapter()` / `ApiClient`. |
+| `lib/features/notifications/data/ntfy_poller.dart:96` | Store-/user-configured `https://` ntfy server | Host is chosen outside the app and may be self-hosted or `ntfy.sh`; `followRedirects: false`, no wallet session headers. |
+| `lib/features/sky_view/data/sky_aircraft_source.dart:39` | `https://api.adsb.lol` | Third-party public feed whose CA choice we do not control; sends only a 0.1° coarse cell, `followRedirects: false`, no wallet session headers. |
+| `lib/features/sky_view/data/sky_satellites.dart:93` | `https://celestrak.org` | Third-party public orbital feed whose CA choice we do not control; sends `GROUP` and fixed `FORMAT=TLE`, `followRedirects: false`, no wallet session headers. |
+
 ## Reproducible build recipe
 
 Run from a clean, isolated checkout of the approved source. Do not enable shell

@@ -228,6 +228,74 @@ void main() {
         );
       }
     });
+
+    test('backup-only pin accepts backup chain and refuses primary chain', () async {
+      final backupOnly = pinsOf(pki.listed.where((h) => h.name == 'LE-like'));
+      expect(await get('LE-like', backupOnly), 200);
+      await expectLater(
+        get('GTS-like', backupOnly),
+        throwsA(isA<HandshakeException>()),
+      );
+    });
+
+    test('two-root overlap set accepts both listed chains and refuses others', () async {
+      final primaryAndBackup = pinsOf(
+        pki.listed.where((h) => h.name == 'GTS-like' || h.name == 'LE-like'),
+      );
+      expect(await get('GTS-like', primaryAndBackup), 200);
+      expect(await get('LE-like', primaryAndBackup), 200);
+      await expectLater(
+        get('Sectigo-like', primaryAndBackup),
+        throwsA(isA<HandshakeException>()),
+      );
+      await expectLater(
+        get(_SyntheticPki.unlistedName, primaryAndBackup),
+        throwsA(isA<HandshakeException>()),
+      );
+    });
+
+    test('pinned root accepts a valid leaf and rejects an expired leaf', () async {
+      final fixture = await pki.issueExpiredAndValidLeafServers(dir);
+      try {
+        final context = pinnedSecurityContext(
+          [spkiSha256Pin(base64.decode(fixture.rootDer))],
+          catalog: [
+            PinnableCaCertificate(
+              'ExpiredTestRoot',
+              fixture.rootDer,
+              authority: 'ExpiredTestRoot',
+            ),
+          ],
+        );
+        // Same-root, same-host valid leaf succeeds (rules out context/host failure).
+        final validClient = pinnedHttpClient(context);
+        try {
+          final request = await validClient.getUrl(
+            Uri.parse('https://localhost:${fixture.validServer.port}/'),
+          );
+          final response = await request.close();
+          await response.drain<void>();
+          expect(response.statusCode, 200);
+        } finally {
+          validClient.close(force: true);
+        }
+        // Identical root and host with expired leaf fails closed.
+        final expiredClient = pinnedHttpClient(context);
+        try {
+          await expectLater(
+            expiredClient.getUrl(
+              Uri.parse('https://localhost:${fixture.expiredServer.port}/'),
+            ),
+            throwsA(isA<HandshakeException>()),
+          );
+        } finally {
+          expiredClient.close(force: true);
+        }
+      } finally {
+        await fixture.validServer.close(force: true);
+        await fixture.expiredServer.close(force: true);
+      }
+    });
   });
 }
 
@@ -401,5 +469,110 @@ class _SyntheticPki {
         transit: true,
       ),
     ], await hierarchy(unlistedName, rsa: false));
+  }
+
+  /// Spins up two localhost TLS servers under the same synthetic root: one
+  /// presenting a currently valid leaf and one presenting an already-expired
+  /// leaf (notBefore 2020-01-01, notAfter 2020-01-02).
+  Future<({String rootDer, HttpServer validServer, HttpServer expiredServer})>
+  issueExpiredAndValidLeafServers(Directory dir) async {
+    final caDir = Directory('${dir.path}/expired-ca');
+    final newCerts = Directory('${caDir.path}/newcerts');
+    await newCerts.create(recursive: true);
+    await File('${caDir.path}/index.txt').writeAsString('');
+    await File('${caDir.path}/serial').writeAsString('01\n');
+    final cnf = File('${caDir.path}/openssl.cnf');
+    await cnf.writeAsString('''
+[ ca ]
+default_ca = CA_default
+
+[ CA_default ]
+dir = ${caDir.path}
+database = \$dir/index.txt
+new_certs_dir = \$dir/newcerts
+certificate = \$dir/root.pem
+private_key = \$dir/root.key
+serial = \$dir/serial
+default_md = sha256
+policy = policy_any
+unique_subject = no
+copy_extensions = copy
+
+[ policy_any ]
+commonName = supplied
+''');
+
+    Future<void> openssl(List<String> args) async {
+      final result = await Process.run(
+        'openssl',
+        args,
+        workingDirectory: caDir.path,
+      );
+      if (result.exitCode != 0) {
+        throw StateError('openssl ${args.first} failed: ${result.stderr}');
+      }
+    }
+
+    await openssl([
+      'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
+      '-nodes', '-keyout', 'root.key', '-out', 'root.pem', '-days', '365',
+      '-subj', '/CN=Expired Test Root',
+      '-addext', 'basicConstraints=critical,CA:TRUE',
+      '-addext', 'keyUsage=critical,keyCertSign,cRLSign',
+    ]);
+    await openssl([
+      'req', '-new', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
+      '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr',
+      '-subj', '/CN=localhost',
+    ]);
+    await File('${caDir.path}/leaf.ext').writeAsString(
+      'basicConstraints=CA:FALSE\nsubjectAltName=DNS:localhost\n'
+      'extendedKeyUsage=serverAuth\n',
+    );
+    await openssl([
+      'ca', '-batch', '-config', cnf.path,
+      '-in', 'leaf.csr', '-out', 'leaf-expired.pem',
+      '-extfile', '${caDir.path}/leaf.ext',
+      '-not_before', '20200101000000Z',
+      '-not_after', '20200102000000Z',
+    ]);
+    await openssl([
+      'ca', '-batch', '-config', cnf.path,
+      '-in', 'leaf.csr', '-out', 'leaf-valid.pem',
+      '-extfile', '${caDir.path}/leaf.ext',
+      '-days', '7',
+    ]);
+
+    final rootPem = await File('${caDir.path}/root.pem').readAsString();
+    final rootDer = rootPem
+        .split('\n')
+        .where((line) => line.isNotEmpty && !line.startsWith('-----'))
+        .join();
+    final leafKey = await File('${caDir.path}/leaf.key').readAsString();
+
+    Future<HttpServer> bindLeaf(String leafFile) async {
+      final leafPem = await File('${caDir.path}/$leafFile').readAsString();
+      final context = SecurityContext()
+        ..useCertificateChainBytes(utf8.encode(leafPem))
+        ..usePrivateKeyBytes(utf8.encode(leafKey));
+      final server = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        context,
+      );
+      server.listen((request) {
+        request.response
+          ..statusCode = 200
+          ..write('ok')
+          ..close();
+      }, onError: (_) {});
+      return server;
+    }
+
+    return (
+      rootDer: rootDer,
+      validServer: await bindLeaf('leaf-valid.pem'),
+      expiredServer: await bindLeaf('leaf-expired.pem'),
+    );
   }
 }

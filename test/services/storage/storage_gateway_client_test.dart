@@ -62,5 +62,40 @@ void main() {
         );
       },
     );
+
+    test(
+      'uses caller-chosen gateways without adding an Authorization header',
+      () async {
+        final seenHosts = <String>[];
+        String? seenAuth;
+        final dio = Dio();
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              seenHosts.add(options.uri.host);
+              seenAuth = options.headers['Authorization'] as String?;
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: Uint8List.fromList(utf8.encode('ok')),
+                ),
+              );
+            },
+          ),
+        );
+
+        final client = StorageGatewayClient(
+          dio: dio,
+          ipfsGateways: const ['https://custom-gateway.invalid'],
+          arweaveGateways: const [],
+        );
+
+        final bytes = await client.fetchWeatherObservation('bafyTestCid');
+        expect(utf8.decode(bytes), 'ok');
+        expect(seenHosts, ['custom-gateway.invalid']);
+        expect(seenAuth, isNull);
+      },
+    );
   });
 }
