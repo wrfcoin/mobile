@@ -11,7 +11,7 @@ DEBUG_MANIFEST = APP_DIR / "debug" / "AndroidManifest.xml"
 PROFILE_MANIFEST = APP_DIR / "profile" / "AndroidManifest.xml"
 MAIN_NSC = APP_DIR / "main" / "res" / "xml" / "network_security_config.xml"
 DEBUG_NSC = APP_DIR / "debug" / "res" / "xml" / "network_security_config.xml"
-ALLOWED_DEBUG_HOSTS = {"localhost", "127.0.0.1", "10.0.2.2"}
+DEBUG_HOSTS = {"localhost", "127.0.0.1", "10.0.2.2"}
 
 
 class NetworkSecurityConfigTest(unittest.TestCase):
@@ -55,7 +55,7 @@ class NetworkSecurityConfigTest(unittest.TestCase):
         for cert in root.findall(".//certificates"):
             self.assertEqual(cert.get("src"), "system")
 
-    def test_debug_override_limits_cleartext_to_loopback_only(self):
+    def test_debug_override_allows_cleartext_for_exactly_the_local_hosts(self):
         root = ET.parse(DEBUG_NSC).getroot()
         self.assertEqual(root.tag, "network-security-config")
         bases = root.findall("base-config")
@@ -63,12 +63,10 @@ class NetworkSecurityConfigTest(unittest.TestCase):
         self.assertEqual(bases[0].get("cleartextTrafficPermitted"), "false")
         for cert in root.findall(".//certificates"):
             self.assertEqual(cert.get("src"), "system")
-        for dc in root.findall("domain-config"):
-            if dc.get("cleartextTrafficPermitted") == "true":
-                domains = {d.text.strip() for d in dc.findall("domain") if d.text}
-                self.assertTrue(domains and domains.issubset(ALLOWED_DEBUG_HOSTS), domains)
-                for d in dc.findall("domain"):
-                    self.assertEqual(d.get("includeSubdomains"), "false")
+        # Exactly these hosts, once each: one more is too open, one less breaks local development.
+        domains = root.findall(".//domain-config[@cleartextTrafficPermitted='true']/domain")
+        self.assertEqual(sorted(d.text.strip() for d in domains), sorted(DEBUG_HOSTS))
+        self.assertEqual({d.get("includeSubdomains") for d in domains}, {"false"})
 
 
 if __name__ == "__main__":
