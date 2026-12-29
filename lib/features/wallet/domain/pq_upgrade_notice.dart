@@ -14,65 +14,87 @@ library;
 
 import '../../../core/errors/failures.dart';
 
-/// Plain-language refusal when the owner-upgrade guard blocks a wallet that
-/// owns a station or is named on a pending recovery.
+/// Plain-language refusal when the owner-upgrade guard blocks a wallet and
+/// this submission proved the local fallback hold was released.
 const String pqUpgradeGuardOwnerError =
     'This wallet cannot upgrade to post-quantum signing yet because it owns a '
     'weather station or is named on a pending station recovery. Nothing was '
     'changed; keep using this wallet as it is.';
 
+/// Plain-language refusal when this request was refused with 409, but an
+/// earlier upgrade request is still unanswered so the hold stays active.
+const String pqUpgradeGuardOwnerHoldRetainedError =
+    'This upgrade request was refused because this wallet owns a weather '
+    'station or is named on a pending station recovery, but an earlier upgrade '
+    'request is still unanswered, so this wallet stays paused for normal '
+    'sending.';
+
+/// Plain-language wording when an owner-upgrade refusal does not release the
+/// local fallback hold (no "Nothing was changed" claim).
+const String pqUpgradeGuardOwnerNoReleaseError =
+    'This wallet cannot upgrade to post-quantum signing yet because it owns a '
+    'weather station or is named on a pending station recovery.';
+
 /// Plain-language refusal when a station or pending recovery targets an
 /// already-upgraded wallet.
 const String pqUpgradeGuardRecipientError =
-    'This wallet has already upgraded to post-quantum signing, so it cannot '
-    'receive a weather station or pending recovery right now. Use a wallet '
-    'that has not upgraded yet.';
+    'The receiving wallet has already upgraded to post-quantum signing, so it '
+    'cannot receive a weather station or pending recovery right now. Use a '
+    'receiving wallet that has not upgraded yet.';
 
-/// Definite node refusal codes for a `TaggedKeyUpgrade` submission.
-/// Only these codes prove the upgrade was NOT applied; never clear the local
-/// fallback deny marker on lost replies, timeouts, 429, or 5xx responses.
-const Set<String> definitePqUpgradeRefusalCodes = <String>{
-  'TAGGED_KEY_UPGRADE_STATION_OWNER',
-  'SP_STATION_OWNER_UPGRADE_REFUSED',
-  'SP_TAGGED_KEY_UPGRADE_INACTIVE',
-  'SP_TAGGED_KEY_UPGRADE_PAYLOAD_INVALID',
-  'SP_TAGGED_KEY_UPGRADE_AUTHORIZATION',
-  'SP_STATION_UPGRADED_RECIPIENT',
-};
+/// The only verified upgrade POST refusal code/status pair that releases the
+/// local classical-fallback deny marker: HTTP 409 with `ok: false` and nested
+/// `error.code == 'TAGGED_KEY_UPGRADE_STATION_OWNER'`.
+const String definitePqUpgradeRefusalCode = 'TAGGED_KEY_UPGRADE_STATION_OWNER';
 
 /// Returns true only when [error] is a typed [PqUpgradeRefusalFailure]
-/// produced by the upgrade POST itself with HTTP 409 or 422 and an allowlisted
-/// structured node refusal code. Never matches preflight GETs, null status,
-/// 408, 429, 5xx, timeouts, lost replies, or message prose.
+/// produced by the upgrade POST itself with HTTP 409 and nested
+/// `error.code == 'TAGGED_KEY_UPGRADE_STATION_OWNER'`.
 bool isDefinitePqUpgradeRefusal(Object error) {
-  if (error is! PqUpgradeRefusalFailure) return false;
-  final status = error.statusCode;
-  final code = error.code;
-  if (status != 409 && status != 422) return false;
-  return code != null && definitePqUpgradeRefusalCodes.contains(code);
+  return error is PqUpgradeRefusalFailure &&
+      error.statusCode == 409 &&
+      error.code == definitePqUpgradeRefusalCode;
 }
 
 /// Maps a known structured upgrade POST refusal code to plain language.
 /// Never echoes raw node error codes.
-String mapPqUpgradeRefusalCode(String code) {
-  if (code == 'TAGGED_KEY_UPGRADE_STATION_OWNER' ||
-      code == 'SP_STATION_OWNER_UPGRADE_REFUSED') {
-    return pqUpgradeGuardOwnerError;
+String mapPqUpgradeRefusalCode(String code, {bool holdReleased = false}) {
+  if (code == definitePqUpgradeRefusalCode) {
+    return holdReleased
+        ? pqUpgradeGuardOwnerError
+        : pqUpgradeGuardOwnerHoldRetainedError;
+  }
+  if (code == 'SP_STATION_OWNER_UPGRADE_REFUSED') {
+    return pqUpgradeGuardOwnerNoReleaseError;
   }
   if (code == 'SP_STATION_UPGRADED_RECIPIENT') {
     return pqUpgradeGuardRecipientError;
   }
-  return 'The network refused this post-quantum upgrade. Nothing was changed.';
+  return 'The network refused this post-quantum upgrade.';
 }
 
-/// Returns a display-safe [Failure]. Only a typed [PqUpgradeRefusalFailure]
-/// (from a confirmed 409/422 upgrade POST refusal) produces "Nothing was
-/// changed" wording; all other failures pass through unchanged so uncertain
-/// outcomes never claim nothing changed.
-Failure mapPqUpgradeFailure(Object error) {
+/// Returns a display-safe [Failure]. Only a confirmed 409
+/// `TAGGED_KEY_UPGRADE_STATION_OWNER` refusal whose hold was actually released
+/// claims "Nothing was changed". When the refusal happened while an earlier
+/// hold stayed active, explains that this wallet stays paused for normal
+/// sending. Non-release codes may receive plain wording without claiming
+/// nothing changed.
+Failure mapPqUpgradeFailure(Object error, {bool holdReleased = false}) {
   if (isDefinitePqUpgradeRefusal(error)) {
-    final refusal = error as PqUpgradeRefusalFailure;
-    return ValidationFailure(mapPqUpgradeRefusalCode(refusal.code!));
+    return ValidationFailure(
+      holdReleased
+          ? pqUpgradeGuardOwnerError
+          : pqUpgradeGuardOwnerHoldRetainedError,
+    );
+  }
+  if (error is ServerFailure) {
+    if (error.code == 'SP_STATION_OWNER_UPGRADE_REFUSED') {
+      return const ValidationFailure(pqUpgradeGuardOwnerNoReleaseError);
+    }
+    if (error.code == 'SP_STATION_UPGRADED_RECIPIENT') {
+      return const ValidationFailure(pqUpgradeGuardRecipientError);
+    }
+    return error;
   }
   return error is Failure
       ? error

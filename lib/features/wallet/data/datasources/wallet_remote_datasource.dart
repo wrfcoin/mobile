@@ -23,9 +23,10 @@ final walletRemoteDataSourceProvider = Provider<WalletRemoteDataSource>((ref) {
 
 final RegExp _launchAddress = RegExp(r'^0x[0-9a-f]{40}$');
 
-/// Thrown only when the upgrade POST itself receives HTTP 409/422 with an
-/// allowlisted structured refusal code. Never thrown for preflight GETs,
-/// timeouts, lost replies, 429, 5xx, or message prose.
+/// Thrown only when the upgrade POST itself receives HTTP 409 with body
+/// `ok == false` and nested `error.code == 'TAGGED_KEY_UPGRADE_STATION_OWNER'`.
+/// Never thrown for preflight GETs, malformed envelopes, top-level `code`,
+/// `422`, timeouts, lost replies, `429`, `5xx`, or message prose.
 class TaggedKeyUpgradePostRefusedException implements Exception {
   final String code;
   final int statusCode;
@@ -423,13 +424,12 @@ class WalletRemoteDataSource {
       return Map<String, dynamic>.from(response.data as Map);
     } on DioException catch (e) {
       final status = e.response?.statusCode;
-      final code = DioErrorMapper.extractCode(e);
+      final code = DioErrorMapper.extractNestedEnvelopeRefusalCode(e);
       if (e.type == DioExceptionType.badResponse &&
-          (status == 409 || status == 422) &&
-          code != null &&
-          definitePqUpgradeRefusalCodes.contains(code)) {
+          status == 409 &&
+          code == definitePqUpgradeRefusalCode) {
         throw TaggedKeyUpgradePostRefusedException(
-          code: code,
+          code: code!,
           statusCode: status!,
         );
       }

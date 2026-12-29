@@ -96,13 +96,21 @@ class _PostQuantumWalletScreenState
         ref.invalidate(walletProvider);
       }
     } catch (e) {
+      var holdReleased = false;
       if (reservation != null && isDefinitePqUpgradeRefusal(e)) {
-        await ref
-            .read(keyManagerProvider)
-            .clearClassicalFallbackBlockOnDefiniteRefusal(reservation);
+        try {
+          holdReleased = await ref
+              .read(keyManagerProvider)
+              .clearClassicalFallbackBlockOnDefiniteRefusal(reservation);
+        } catch (_) {
+          holdReleased = false;
+        }
       }
       if (mounted) {
-        AppSnackbars.error(context, mapPqUpgradeFailure(e));
+        AppSnackbars.error(
+          context,
+          mapPqUpgradeFailure(e, holdReleased: holdReleased),
+        );
       }
     } finally {
       account?.destroy();
