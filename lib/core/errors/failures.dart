@@ -9,6 +9,18 @@ class ServerFailure extends Failure {
   const ServerFailure(super.message, {super.statusCode});
 }
 
+/// A structured HTTP 409 `ok == false` nested `error.code` refusal returned
+/// specifically by the upgrade POST.
+class PqUpgradeRefusalFailure extends Failure {
+  final String code;
+
+  const PqUpgradeRefusalFailure({
+    required this.code,
+    required int statusCode,
+    required String message,
+  }) : super(message, statusCode: statusCode);
+}
+
 class NotAvailableFailure extends Failure {
   final String? detail;
 

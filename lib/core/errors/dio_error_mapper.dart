@@ -87,6 +87,19 @@ class DioErrorMapper {
     return value?.toString();
   }
 
+  /// Extracts nested `error.code` only when the response body is a Map with
+  /// `ok == false` and a Map `error` containing a non-empty String `code`.
+  /// Never reads top-level `code`, `ok: true`, or message prose.
+  static String? extractNestedEnvelopeRefusalCode(DioException error) {
+    final data = error.response?.data;
+    if (data is! Map) return null;
+    if (data['ok'] != false) return null;
+    final nested = data['error'];
+    if (nested is! Map) return null;
+    final code = nested['code'];
+    return code is String && code.isNotEmpty ? code : null;
+  }
+
   static String? _extractMessage(DioException error) {
     final data = error.response?.data;
     if (data is Map<String, dynamic>) {

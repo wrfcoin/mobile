@@ -96,12 +96,7 @@ class _PostQuantumWalletScreenState
       }
     } catch (e) {
       if (mounted) {
-        AppSnackbars.error(
-          context,
-          e is Failure
-              ? e
-              : const ServerFailure('Unable to upgrade this wallet.'),
-        );
+        AppSnackbars.error(context, mapPqUpgradeFailure(e));
       }
     } finally {
       account?.destroy();

@@ -25,6 +25,7 @@ class AppErrorWidget extends StatelessWidget {
       NetworkFailure() => ('Connection Issue', Icons.wifi_off),
       AuthFailure() => ('Authentication Required', Icons.lock),
       NotAvailableFailure() => ('Not Available Yet', Icons.info_outline),
+      PqUpgradeRefusalFailure() => ('Upgrade Refused', Icons.info_outline),
       ServerFailure() => ('Something Went Wrong', Icons.cloud_off),
       CacheFailure() => ('Storage Error', Icons.storage),
       ValidationFailure() => ('Check Your Input', Icons.warning),

@@ -22,6 +22,7 @@ class ErrorMessages {
         _ => message,
       },
       NotAvailableFailure(:final message) => message,
+      PqUpgradeRefusalFailure(:final message) => message,
       ValidationFailure(:final message) => message,
       CacheFailure(:final message) =>
         message == 'Cache error'

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_constants.dart';
+import '../../../../core/errors/dio_error_mapper.dart';
 import '../../../../core/network/app_network.dart';
 import '../../../collector/data/models/station_owner_models.dart'
     show addressRawHex;
@@ -21,6 +22,20 @@ final walletRemoteDataSourceProvider = Provider<WalletRemoteDataSource>((ref) {
 });
 
 final RegExp _launchAddress = RegExp(r'^0x[0-9a-f]{40}$');
+
+/// Thrown only when the upgrade POST itself receives HTTP 409 with body
+/// `ok == false` and nested `error.code == 'TAGGED_KEY_UPGRADE_STATION_OWNER'`.
+/// Never thrown for preflight GETs, malformed envelopes, top-level `code`,
+/// `422`, timeouts, lost replies, `429`, `5xx`, or message prose.
+class TaggedKeyUpgradePostRefusedException implements Exception {
+  final String code;
+  final int statusCode;
+
+  const TaggedKeyUpgradePostRefusedException({
+    required this.code,
+    required this.statusCode,
+  });
+}
 
 class WalletRemoteDataSource {
   // A client belongs to the network it was constructed for. Reject a stale
@@ -400,12 +415,26 @@ class WalletRemoteDataSource {
       account: account,
     );
     _requireActiveDomain();
-    final response = await _dio.post(
-      ApiConstants.walletTaggedKeyUpgrade,
-      data: payload,
-      options: Options(extra: {'noRetry': true, 'noAuthRetry': true}),
-    );
-    return Map<String, dynamic>.from(response.data as Map);
+    try {
+      final response = await _dio.post(
+        ApiConstants.walletTaggedKeyUpgrade,
+        data: payload,
+        options: Options(extra: {'noRetry': true, 'noAuthRetry': true}),
+      );
+      return Map<String, dynamic>.from(response.data as Map);
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      final code = DioErrorMapper.extractNestedEnvelopeRefusalCode(e);
+      if (e.type == DioExceptionType.badResponse &&
+          status == 409 &&
+          code == definitePqUpgradeRefusalCode) {
+        throw TaggedKeyUpgradePostRefusedException(
+          code: code!,
+          statusCode: status!,
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Submits a hybrid PQ (`tagged_key_auth`) transparent transfer for an

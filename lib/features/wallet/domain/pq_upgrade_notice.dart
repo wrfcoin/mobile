@@ -12,6 +12,32 @@
 /// (`stationOwnerAcknowledged: true`).
 library;
 
+import '../../../core/errors/failures.dart';
+
+/// Only verified upgrade POST refusal code (with HTTP 409, `ok == false`,
+/// and nested `error.code`).
+const String definitePqUpgradeRefusalCode = 'TAGGED_KEY_UPGRADE_STATION_OWNER';
+
+/// Plain-language refusal shown when the upgrade POST itself returns HTTP 409
+/// with `ok == false` and nested `error.code == 'TAGGED_KEY_UPGRADE_STATION_OWNER'`.
+const String pqUpgradeGuardOwnerError =
+    'This wallet cannot upgrade to post-quantum signing yet because it owns a '
+    'weather station or is named on a pending station recovery. Nothing was '
+    'changed; keep using this wallet as it is.';
+
+/// Maps the typed 409 station-owner refusal to its plain-language message.
+/// Every other error is returned unchanged (matching `main`).
+Failure mapPqUpgradeFailure(Object error) {
+  if (error is PqUpgradeRefusalFailure &&
+      error.statusCode == 409 &&
+      error.code == definitePqUpgradeRefusalCode) {
+    return const ValidationFailure(pqUpgradeGuardOwnerError);
+  }
+  return error is Failure
+      ? error
+      : const ServerFailure('Unable to upgrade this wallet.');
+}
+
 /// Title of the notice saying what the upgrade does, shown to every account.
 const String pqUpgradeWhatItDoesTitle = 'What the upgrade does';
 
